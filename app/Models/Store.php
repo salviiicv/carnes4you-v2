@@ -15,6 +15,7 @@ class Store extends Model
         'code', 'name', 'legal_name', 'tax_id', 'street', 'postal_code', 'city', 'province', 'phone', 'email', 'timezone', 'is_active',
     ];
 
+    // Mismos valores por defecto que la base de datos
     protected $attributes = [
         'timezone' => 'Europe/Madrid',
         'is_active' => true,
@@ -39,5 +40,11 @@ class Store extends Model
     public function deliverySlots(): HasMany
     {
         return $this->hasMany(DeliverySlot::class);
+    }
+
+    // Terminales de TPV de la tienda
+    public function tpvTerminals(): HasMany
+    {
+        return $this->hasMany(TpvTerminal::class);
     }
 }
