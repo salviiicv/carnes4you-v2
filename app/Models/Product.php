@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\UnitType;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -26,6 +27,7 @@ class Product extends Model
         'is_active' => true,
     ];
 
+    // Los importes y cantidades se leen como texto con sus decimales exactos, nunca como float
     protected function casts(): array
     {
         return [
@@ -55,5 +57,11 @@ class Product extends Model
     public function images(): HasMany
     {
         return $this->hasMany(ProductImage::class)->orderBy('sort_order');
+    }
+
+    // Preparaciones que admite este producto (filetes, picado...)
+    public function preparationTypes(): BelongsToMany
+    {
+        return $this->belongsToMany(PreparationType::class, 'preparation_type_product');
     }
 }
