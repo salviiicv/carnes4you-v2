@@ -52,7 +52,7 @@ return new class extends Migration
         });
 
         // Número correlativo de pedido (se usa desde Order::nextOrderNumber)
-        DB::statement('CREATE SEQUENCE order_number_seq START 1');
+        DB::statement('CREATE SEQUENCE IF NOT EXISTS order_number_seq START 1');
 
         // Una venta no puede registrarse en la caja de otra tienda (con tpv_session_id nulo no se comprueba)
         DB::statement('ALTER TABLE orders ADD CONSTRAINT orders_tpv_session_store_fk FOREIGN KEY (tpv_session_id, store_id) REFERENCES tpv_sessions (id, store_id) ON DELETE RESTRICT');
