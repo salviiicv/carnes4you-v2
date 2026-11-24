@@ -16,6 +16,9 @@ class User extends Authenticatable implements MustVerifyEmail
 {
     use HasFactory, Notifiable, SoftDeletes;
 
+    // Solo lo que puede rellenar el propio usuario en un formulario
+    // role, is_active, employee_code, pin_* e internal_notes NO están aqui
+    // a propósito: se asignan siempre de forma explícita
     protected $fillable = [
         'name',
         'surname',
@@ -47,16 +50,25 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
+    // El email se guarda siempre en minúsculas, para que login y búsquedas coincidan
     protected function email(): Attribute
     {
         return Attribute::set(fn (?string $value) => $value === null ? null : mb_strtolower(trim($value)));
     }
 
+    // Direcciones del usuario
     public function addresses(): HasMany
     {
         return $this->hasMany(Address::class);
     }
 
+    // Carritos del usuario (solo uno puede estar activo)
+    public function shoppingCarts(): HasMany
+    {
+        return $this->hasMany(ShoppingCart::class);
+    }
+
+    // Tiendas en las que puede trabajar (empleados)
     public function stores(): BelongsToMany
     {
         return $this->belongsToMany(Store::class, 'store_user')->withPivot('created_at');

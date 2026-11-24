@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Store extends Model
@@ -24,8 +25,19 @@ class Store extends Model
         return ['is_active' => 'boolean'];
     }
 
+    // Empleados autorizados a trabajar en esta tienda
     public function employees(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'store_user')->withPivot('created_at');
+    }
+
+    public function deliveryZones(): HasMany
+    {
+        return $this->hasMany(DeliveryZone::class);
+    }
+
+    public function deliverySlots(): HasMany
+    {
+        return $this->hasMany(DeliverySlot::class);
     }
 }
