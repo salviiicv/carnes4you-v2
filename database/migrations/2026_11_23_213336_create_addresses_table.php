@@ -12,7 +12,7 @@ return new class extends Migration
         Schema::create('addresses', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained()->restrictOnDelete();
-            $table->string('label', 50)->nullable();
+            $table->string('label', 50)->nullable();        // Casa, Trabajo...
             $table->string('recipient_name');
             $table->string('tax_id', 20)->nullable();
             $table->string('phone', 30)->nullable();
@@ -31,6 +31,7 @@ return new class extends Migration
             $table->softDeletes();
         });
 
+        // Como mucho una dirección de envío y una de facturación por defecto por usuario
         DB::statement('CREATE UNIQUE INDEX addresses_default_shipping_unique ON addresses (user_id) WHERE is_default_shipping AND deleted_at IS NULL');
         DB::statement('CREATE UNIQUE INDEX addresses_default_billing_unique ON addresses (user_id) WHERE is_default_billing AND deleted_at IS NULL');
     }

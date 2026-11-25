@@ -12,7 +12,7 @@ return new class extends Migration
         Schema::create('store_opening_hours', function (Blueprint $table) {
             $table->id();
             $table->foreignId('store_id')->constrained()->restrictOnDelete();
-            $table->smallInteger('weekday');
+            $table->smallInteger('weekday');        // 1 = lunes ... 7 = domingo
             $table->time('opens_at');
             $table->time('closes_at');
             $table->timestamps();

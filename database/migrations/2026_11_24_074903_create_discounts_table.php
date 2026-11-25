@@ -13,10 +13,10 @@ return new class extends Migration
             $table->id();
             $table->string('name');
             $table->string('code', 50)->unique();
-            $table->decimal('amount', 10, 2);
+            $table->decimal('amount', 10, 2);       // euros o porcentaje, según is_percentaje
             $table->boolean('is_percentage')->default(false);
             $table->decimal('min_order_amount', 10, 2)->nullable();
-            $table->integer('max_uses')->nullable();
+            $table->integer('max_uses')->nullable();        // nulo = sin límite
             $table->integer('uses_count')->default(0);
             $table->timestamp('valid_from')->nullable();
             $table->timestamp('valid_until')->nullable();

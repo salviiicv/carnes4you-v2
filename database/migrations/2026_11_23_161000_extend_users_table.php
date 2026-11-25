@@ -10,8 +10,10 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
+            // Quitamos el único por defecto: lo sustituimos por uno sin mayúsculas
             $table->dropUnique('users_email_unique');
             
+            // Clientes de mostrador sin email y empleados que solo usan PIN
             $table->string('email')->nullable()->change();
             $table->string('password')->nullable()->change();
 
@@ -19,6 +21,7 @@ return new class extends Migration
             $table->string('phone', 30)->nullable();
             $table->string('role', 20)->default('customer');
 
+            // Identificación en el TPV
             $table->string('employee_code', 20)->nullable()->unique();
             $table->string('pin_hash')->nullable();
             $table->smallInteger('pin_failed_attempts')->default(0);
@@ -26,6 +29,7 @@ return new class extends Migration
 
             $table->boolean('is_active')->default(true);
 
+            // RGPD (Protección de datos)
             $table->timestamp('terms_accepted_at')->nullable();
             $table->timestamp('marketing_opt_in_at')->nullable();
             $table->text('internal_notes')->nullable();
@@ -34,6 +38,7 @@ return new class extends Migration
             $table->softDeletes();
         });
 
+        // Email único sin distinguir mayúsculas (los nulos se permiten)
         DB::statement('CREATE UNIQUE INDEX users_email_lower_unique ON users (lower(email))');
 
         DB::statement("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('customer', 'employee', 'admin'))");

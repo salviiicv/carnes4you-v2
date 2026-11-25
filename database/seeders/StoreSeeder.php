@@ -10,6 +10,7 @@ class StoreSeeder extends Seeder
 {
     public function run(): void
     {
+        // Datos ficticios de la primera tienda
         $store = Store::updateOrCreate(
             ['code' => 'SEV01'],
             [
@@ -27,6 +28,8 @@ class StoreSeeder extends Seeder
             ]
         );
 
+        // Horario: lunes a viernes mañana y tarde, sábado solo mañana, domingo cerrado.
+        // Se borra y se vuelve a crear para que el seeder sea repetible.
         DB::table('store_opening_hours')->where('store_id', $store->id)->delete();
 
         $now = now();
@@ -41,6 +44,7 @@ class StoreSeeder extends Seeder
 
         DB::table('store_opening_hours')->insert($hours);
 
+        // Festivos que afectan a todas las tiendas (store_id nulo).
         $holidays = [
             '2027-01-01' => 'Año Nuevo',
             '2027-01-06' => 'Reyes Magos',

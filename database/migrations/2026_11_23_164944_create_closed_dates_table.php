@@ -17,6 +17,7 @@ return new class extends Migration
             $table->timestamps();
         });
 
+        // Único por (tienda, fecha) tratando los nulos como iguales
         DB::statement('CREATE UNIQUE INDEX closed_dates_store_date_unique ON closed_dates (store_id, closed_on) NULLS NOT DISTINCT');
     }
 

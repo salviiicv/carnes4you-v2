@@ -20,6 +20,7 @@ return new class extends Migration
             $table->index('store_id');
         });
 
+        // store_user ya tiene la clave primaria (store_id, user_id): falta el índice por user_id
         Schema::table('store_user', function (Blueprint $table) {
             $table->index('user_id');
         });

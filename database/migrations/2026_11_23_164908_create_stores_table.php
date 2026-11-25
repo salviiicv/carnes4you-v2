@@ -10,9 +10,9 @@ return new class extends Migration
     {
         Schema::create('stores', function (Blueprint $table) {
             $table->id();
-            $table->string('code', 20)->unique();
+            $table->string('code', 20)->unique();       // por ejemplo SEV01
             $table->string('name');
-            $table->string('legal_name');
+            $table->string('legal_name');       // datos fiscales de las facturas
             $table->string('tax_id', 20);
             $table->string('street');
             $table->string('postal_code', 10);

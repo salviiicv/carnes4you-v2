@@ -16,6 +16,7 @@ return new class extends Migration
             $table->timestamp('updated_at')->nullable();
         });
 
+        // Valores iniciales: la aplicación los necesita siempre
         $now = now();
         DB::table('settings')->insert([
             ['key' => 'delivery_enabled', 'value' => 'false', 'updated_at' => $now],

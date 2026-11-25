@@ -14,6 +14,7 @@ class Address extends Model
         'label', 'recipient_name', 'tax_id', 'phone', 'street', 'street_number', 'floor', 'door', 'postal_code', 'city', 'province', 'country', 'delivery_notes', 'is_default_shipping', 'is_default_billing',
     ];
 
+    // Mismos valores por defecto que la base de datos
     protected $attributes = [
         'country' => 'ES',
         'is_default_shipping' => false,

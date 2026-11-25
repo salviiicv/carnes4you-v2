@@ -15,7 +15,7 @@ return new class extends Migration
             $table->foreignId('product_id')->index()->constrained()->restrictOnDelete();
             $table->foreignId('preparation_type_id')->nullable()->index()->constrained()->restrictOnDelete();
             $table->decimal('quantity', 10, 3);
-            $table->string('notes')->nullable();
+            $table->string('notes')->nullable();        // grosor 1cm, sin grasa...
             $table->timestamps();
         });
 

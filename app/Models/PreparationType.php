@@ -27,6 +27,7 @@ class PreparationType extends Model
         ];
     }
 
+    // Productos que admiten esta preparación
     public function products(): BelongsToMany
     {
         return $this->belongsToMany(Product::class, 'preparation_type_product');

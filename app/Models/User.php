@@ -21,7 +21,7 @@ class User extends Authenticatable implements FilamentUser, HasName, MustVerifyE
 
     // Solo lo que puede rellenar el propio usuario en un formulario
     // role, is_active, employee_code, pin_* e internal_notes NO están aqui
-    // a propósito: se asignan siempre de forma explícita
+    // a propósito: se asignan siempre de forma explícita (evita escalada de privilegios)
     protected $fillable = [
         'name',
         'surname',
@@ -71,7 +71,7 @@ class User extends Authenticatable implements FilamentUser, HasName, MustVerifyE
         return trim($this->name . ' ' . $this->surname);
     }
 
-    // Direcciones del usuario
+    // Direcciones del usuario (las borradas no salen)
     public function addresses(): HasMany
     {
         return $this->hasMany(Address::class);
