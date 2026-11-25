@@ -4,6 +4,8 @@ namespace App\Filament\Resources\Products\Schemas;
 
 use App\Enums\UnitType;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -12,6 +14,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
 class ProductForm
@@ -49,7 +52,7 @@ class ProductForm
                             ->relationship('supplier', 'name')
                             ->searchable()
                             ->preload(),
-                        
+
                         TextInput::make('sku')
                             ->label('SKU')
                             ->maxLength(50)
@@ -66,11 +69,44 @@ class ProductForm
                             ->label('Descripción corta')
                             ->maxLength(255)
                             ->columnSpanFull(),
-                        
+
                         Textarea::make('description')
                             ->label('Descripción')
                             ->rows(4)
                             ->columnSpanFull(),
+                    ]),
+
+                Section::make('Imágenes')
+                    ->description('La primera imagen de la lista es la principal. Arrastra para cambiar el orden.')
+                    ->columnSpanFull()
+                    ->components([
+                        // Cada imagen es una fila de product_images. is_primary no se toca aquí:
+                        // lo recalcula el producto al guardar (Product::refreshPrimaryImage).
+                        Repeater::make('images')
+                            ->label('Imágenes')
+                            ->relationship()
+                            ->orderColumn('sort_order')
+                            ->reorderable()
+                            ->collapsible()
+                            ->maxItems(6)
+                            ->addActionLabel('Añadir imagen')
+                            ->itemLabel(fn (array $state): ?string => $state['alt_text'] ?? null)
+                            ->columns(2)
+                            ->schema([
+                                // Se guarda la ruta dentro del disco, no la URL completa
+                                FileUpload::make('path')
+                                    ->label('Imagen')
+                                    ->image()
+                                    ->disk('public')
+                                    ->directory('products')
+                                    ->maxSize(4096)
+                                    ->required(),
+
+                                TextInput::make('alt_text')
+                                    ->label('Texto alternativo')
+                                    ->helperText('Describe la imagen (accesibilidad y buscadores).')
+                                    ->maxLength(255),
+                            ]),
                     ]),
 
                 Section::make('Precio e IVA')
@@ -119,7 +155,7 @@ class ProductForm
                             ->afterStateHydrated(fn (TextInput $component, Get $get) => $component->state(self::grossFromNet($get('price_net'), $get('vat_rate'))))
                             ->afterStateUpdated(fn (Get $get, Set $set) => $set('price_net', self::netFromGross($get('price_gross'), $get('vat_rate')))),
                     ]),
-                
+
                 Section::make('Venta')
                     ->columns(2)
                     ->columnSpanFull()
@@ -138,7 +174,7 @@ class ProductForm
                             ->live()
                             ->disabled(fn (Get $get): bool => (bool) $get('is_pack'))
                             ->dehydrated(),
-                        
+
                         TextInput::make('min_quantity')
                             ->label('Cantidad mínima')
                             ->numeric()
@@ -164,6 +200,19 @@ class ProductForm
                             ->visible(fn (Get $get): bool => (bool) $get('is_pack'))
                             ->required(fn (Get $get): bool => (bool) $get('is_pack'))
                             ->columnSpanFull(),
+
+                        // Solo se ofrecen las preparaciones activas
+                        Select::make('preparationTypes')
+                            ->label('Preparaciones disponibles')
+                            ->helperText('Cómo puede pedirlo el cliente: filetes, picado...')
+                            ->relationship(
+                                name: 'preparationTypes',
+                                titleAttribute: 'name',
+                                modifyQueryUsing: fn (Builder $query) => $query->where('is_active', true)->orderBy('sort_order'),
+                            )
+                            ->multiple()
+                            ->preload()
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Información del producto')
@@ -186,20 +235,20 @@ class ProductForm
                                 'sesame' => 'Granos de sésamo',
                                 'sulphites' => 'Dióxido de azufre y sulfitos',
                                 'lupin' => 'Altramuces',
-                                'molluscs' => 'Moluscos'
+                                'molluscs' => 'Moluscos',
                             ])
                             ->columns(3)
                             ->columnSpanFull(),
-                        
+
                         TextInput::make('origin')
                             ->label('Origen')
                             ->maxLength(255),
-                        
+
                         TextInput::make('storage_notes')
                             ->label('Conservación')
                             ->maxLength(255),
                     ]),
-                
+
                 Section::make('Visibilidad')
                     ->columns(2)
                     ->columnSpanFull()

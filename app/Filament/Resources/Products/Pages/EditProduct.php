@@ -21,11 +21,17 @@ class EditProduct extends EditRecord
 
     protected function mutateFormDataBeforeSave(array $data): array
     {
-        // Solo los packs llevan contenido
+        // Solo los packs llevan contenido (lo exige también la base de datos)
         if (! ($data['is_pack'] ?? false)) {
             $data['pack_contents'] = null;
         }
 
         return $data;
+    }
+
+    // Se ejecuta cuando ya se han guardado el producto y sus imágenes
+    protected function afterSave(): void
+    {
+        $this->record->refreshPrimaryImage();
     }
 }

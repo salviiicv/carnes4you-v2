@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 
 class Product extends Model
 {
@@ -63,5 +64,21 @@ class Product extends Model
     public function preparationTypes(): BelongsToMany
     {
         return $this->belongsToMany(PreparationType::class, 'preparation_type_product');
+    }
+
+    // La imagen principal es siempre la primera por order
+    // Primero se quitan todas las marcas y después se marca la primera, así nunca hay dos principales a la vez (lo impide la base de datos)
+    public function refreshPrimaryImage(): void
+    {
+        DB::transaction(function () {
+            ProductImage::where('product_id', $this->id)->update(['is_primary' => false]);
+
+            $first = ProductImage::where('product_id', $this->id)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->first();
+
+            $first?->update(['is_primary' => true]);
+        });
     }
 }
