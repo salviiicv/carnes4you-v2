@@ -32,6 +32,18 @@ class Store extends Model
         return $this->belongsToMany(User::class, 'store_user')->withPivot('created_at');
     }
 
+    // Franjas de apertura, ordenadas por día y hora
+    public function openingHours(): HasMany
+    {
+        return $this->hasMany(StoreOpeningHour::class)->orderBy('weekday')->orderBy('opens_at');
+    }
+
+    // Días cerrados propios de esta tienda (los de todas las tiendas tienen store_id nulo)
+    public function closedDates(): HasMany
+    {
+        return $this->hasMany(ClosedDate::class)->orderBy('closed_on');
+    }
+
     public function deliveryZones(): HasMany
     {
         return $this->hasMany(DeliveryZone::class);
