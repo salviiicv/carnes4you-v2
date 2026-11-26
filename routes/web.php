@@ -5,9 +5,16 @@ use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\CatalogController;
+use App\Http\Controllers\HomeController;
 use Illuminate\Support\Facades\Route;
 
-Route::view('/', 'home')->name('home');
+Route::get('/', HomeController::class)->name('home');
+
+// Catálogo público
+Route::get('/productos', [CatalogController::class, 'index'])->name('catalog');
+Route::get('/categoria/{slug}', [CatalogController::class, 'category'])->name('catalog.category');
+Route::get('/producto/{slug}', [CatalogController::class, 'show'])->name('product');
 
 // Solo para quien no ha iniciado sesión
 Route::middleware('guest')->group(function () {

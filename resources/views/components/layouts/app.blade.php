@@ -12,7 +12,11 @@
 
     <header class="border-b border-neutral-200 bg-white">
         <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-            <a href="{{ route('home') }}" class="text-xl font-bold text-red-700">carnes4you</a>
+            <div class="flex items-center gap-6">
+                <a href="{{ route('home') }}" class="text-xl font-bold text-red-700">carnes4you</a>
+                <a href="{{ route('catalog') }}" class="text-sm hover:text-red-700">Productos</a>
+            </div>
+
 
             <nav class="flex items-center gap-4 text-sm">
                 @auth
