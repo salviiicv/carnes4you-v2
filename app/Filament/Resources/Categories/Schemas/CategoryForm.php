@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Categories\Schemas;
 
+use Closure;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -9,6 +10,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class CategoryForm
@@ -35,7 +37,14 @@ class CategoryForm
                     ->relationship('parent', 'name')
                     ->searchable()
                     ->preload()
-                    ->placeholder('Ninguna (categoría principal)'),
+                    ->placeholder('Ninguna (categoría principal)')
+                    ->rules([
+                        fn (?Model $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record) {
+                            if ($record !== null && (int) $value === (int) $record->getKey()) {
+                                $fail('Una categoría no puede ser su propia categoría superior.');
+                            }
+                        },
+                    ]),
 
                 TextInput::make('sort_order')
                     ->label('Orden')
