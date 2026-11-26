@@ -12,7 +12,6 @@
                 <x-checkbox name="remember">Mantener la sesión iniciada</x-checkbox>
                 <a href="{{ route('password.request') }}" class="text-sm text-red-700 hover:underline">¿Olvidaste tu contraseña?</a>
             </div>
-            
 
             <x-button>Entrar</x-button>
         </form>

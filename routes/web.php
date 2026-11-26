@@ -17,8 +17,8 @@ Route::middleware('guest')->group(function () {
     Route::get('/entrar', [LoginController::class, 'create'])->name('login');
     Route::post('/entrar', [LoginController::class, 'store'])->middleware('throttle:6,1');
 
-    // Recuperar contraseña. Los nombres (password.*) son los que usa Laravel.
-    // para construira el enlace del email
+    // Recuperar contraseña. Los nombres (password.*) son los que usa Laravel
+    // para construir el enlace del email.
     Route::get('/recuperar', [PasswordResetController::class, 'requestForm'])->name('password.request');
     Route::post('/recuperar', [PasswordResetController::class, 'sendLink'])
         ->middleware('throttle:6,1')

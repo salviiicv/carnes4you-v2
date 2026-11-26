@@ -7,7 +7,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
-use Redirect;
 
 class ProfileController extends Controller
 {
@@ -48,7 +47,7 @@ class ProfileController extends Controller
     {
         $data = $request->validate([
             'current_password' => ['required', 'current_password'],
-            'password' => ['required', 'confirmed', 'different:current_password', Password::min(10)->letters()->numbers()],        
+            'password' => ['required', 'confirmed', 'different:current_password', Password::min(10)->letters()->numbers()],
         ]);
 
         // El modelo convierte la contraseña en hash al asignarla (cast "hashed")

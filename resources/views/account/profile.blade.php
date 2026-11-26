@@ -28,10 +28,10 @@
             @csrf
             @method('PUT')
 
-            <x-input name="current-password" label="Contraseña actual" type="password" autocomplete="current-password" required />
-            <x-input name="password" label="Contraseña nueva" type="password" autocomplete="new-password" hint="Mínimo 10 carácteres, con letras y números." required />
+            <x-input name="current_password" label="Contraseña actual" type="password" autocomplete="current-password" required />
+            <x-input name="password" label="Contraseña nueva" type="password" autocomplete="new-password" hint="Mínimo 10 caracteres, con letras y números." required />
             <x-input name="password_confirmation" label="Repite la contraseña nueva" type="password" autocomplete="new-password" required />
-            
+
             <x-button class="sm:w-auto">Cambiar contraseña</x-button>
         </form>
     </div>

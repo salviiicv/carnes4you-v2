@@ -7,8 +7,8 @@
 
             <input type="hidden" name="token" value="{{ $token }}">
 
-            <x-input name="email" label="Email" type="email" value="$email" autocomplete="email" required />
-            <x-input name="password" label="Contraseña nueva" type="password" autocomplete="new-password" hint="Mínimo 10 carácteres, con letras y números." required autofocus />
+            <x-input name="email" label="Email" type="email" :value="$email" autocomplete="email" required />
+            <x-input name="password" label="Contraseña nueva" type="password" autocomplete="new-password" hint="Mínimo 10 caracteres, con letras y números." required autofocus />
             <x-input name="password_confirmation" label="Repite la contraseña" type="password" autocomplete="new-password" required />
 
             <x-button>Guardar contraseña</x-button>

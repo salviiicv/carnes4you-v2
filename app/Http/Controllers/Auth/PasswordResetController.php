@@ -60,7 +60,7 @@ class PasswordResetController extends Controller
                 'token' => $request->input('token'),
             ],
             function (User $user, string $password) {
-                // El modelo convierte la contraseña en hash al asignarla (cast "hashed")
+                // El modelo convierte la contraseña en hash al asignarla (cast "hashed").
                 // El remember_token nuevo cierra las sesiones "recordadas" en otros equipos.
                 $user->forceFill([
                     'password' => $password,
@@ -71,7 +71,7 @@ class PasswordResetController extends Controller
             }
         );
 
-        if ($status == Password::PasswordReset) {
+        if ($status === Password::PasswordReset) {
             return redirect()->route('login')->with('status', 'Contraseña actualizada. Ya puedes entrar.');
         }
 
