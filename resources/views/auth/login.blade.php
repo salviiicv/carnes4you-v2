@@ -8,7 +8,11 @@
             <x-input name="email" label="Email" type="email" autocomplete="email" required autofocus />
             <x-input name="password" label="Contraseña" type="password" autocomplete="current-password" required />
 
-            <x-checkbox name="remember">Mantener la sesión iniciada</x-checkbox>
+            <div class="flex items-center justify-between">
+                <x-checkbox name="remember">Mantener la sesión iniciada</x-checkbox>
+                <a href="{{ route('password.request') }}" class="text-sm text-red-700 hover:underline">¿Olvidaste tu contraseña?</a>
+            </div>
+            
 
             <x-button>Entrar</x-button>
         </form>

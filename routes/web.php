@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Controllers\Account\ProfileController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
 use Illuminate\Support\Facades\Route;
 
@@ -14,6 +16,18 @@ Route::middleware('guest')->group(function () {
 
     Route::get('/entrar', [LoginController::class, 'create'])->name('login');
     Route::post('/entrar', [LoginController::class, 'store'])->middleware('throttle:6,1');
+
+    // Recuperar contraseña. Los nombres (password.*) son los que usa Laravel.
+    // para construira el enlace del email
+    Route::get('/recuperar', [PasswordResetController::class, 'requestForm'])->name('password.request');
+    Route::post('/recuperar', [PasswordResetController::class, 'sendLink'])
+        ->middleware('throttle:6,1')
+        ->name('password.email');
+
+    Route::get('/restablecer/{token}', [PasswordResetController::class, 'resetForm'])->name('password.reset');
+    Route::post('/restablecer', [PasswordResetController::class, 'reset'])
+        ->middleware('throttle:6,1')
+        ->name('password.update');
 });
 
 // Solo para quien ha iniciado sesión
@@ -34,7 +48,12 @@ Route::middleware('auth')->group(function () {
         ->name('verification.send');
 
     // Solo con el email verificado
-    Route::view('/mi-cuenta', 'account.show')
-        ->middleware('verified')
-        ->name('account');
+    Route::middleware('verified')->group(function () {
+        Route::view('/mi-cuenta', 'account.show')->name('account');
+
+        Route::get('/mi-cuenta/datos', [ProfileController::class, 'edit'])->name('account.profile');
+        Route::put('/mi-cuenta/datos', [ProfileController::class, 'update']);
+        Route::put('/mi-cuenta/contrasena', [ProfileController::class, 'updatePassword'])
+            ->middleware('throttle:6,1');
+    });
 });

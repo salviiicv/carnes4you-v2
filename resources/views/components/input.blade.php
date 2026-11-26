@@ -1,4 +1,4 @@
-@props(['name', 'label', 'type' => 'text', 'hint' => null])
+@props(['name', 'label', 'type' => 'text', 'hint' => null, 'value' => null])
 
 <div>
     <label for="{{ $name }}" class="block text-sm font-medium text-neutral-800">{{ $label }}</label>
