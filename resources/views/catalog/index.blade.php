@@ -1,6 +1,6 @@
-<x-layouts.app :title="$category?->name ?? 'Products'">
+<x-layouts.app :title="$category?->name ?? 'Productos'">
     <div class="grid gap-8 md:grid-cols-4">
-        
+
         <aside class="md:col-span-1">
             <h2 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">Categorías</h2>
 
@@ -14,7 +14,7 @@
                 @foreach ($categories as $parent)
                     <li>
                         <a href="{{ route('catalog.category', $parent->slug) }}"
-                            class="{{ $category?->id === $parent->id ? 'font-semibold text-red-700' : 'hover:text-red-700' }}">
+                           class="{{ $category?->id === $parent->id ? 'font-semibold text-red-700' : 'hover:text-red-700' }}">
                             {{ $parent->name }}
                         </a>
 
@@ -23,7 +23,7 @@
                                 @foreach ($parent->children as $child)
                                     <li>
                                         <a href="{{ route('catalog.category', $child->slug) }}"
-                                            class="{{ $category?->id === $child->id ? 'font-semibold text-red-700' : 'hover:text-red-700' }}">
+                                           class="{{ $category?->id === $child->id ? 'font-semibold text-red-700' : 'hover:text-red-700' }}">
                                             {{ $child->name }}
                                         </a>
                                     </li>
@@ -43,16 +43,16 @@
                 </div>
 
                 <form method="GET"
-                        action="{{ $category ? route('catalog.category', $category->slug) : route('catalog') }}"
-                        class="flex flex-wrap items-center gap-2">
+                      action="{{ $category ? route('catalog.category', $category->slug) : route('catalog') }}"
+                      class="flex flex-wrap items-center gap-2">
                     <input type="search" name="q" value="{{ $search }}" placeholder="Buscar producto..."
-                            class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-red-600 focus:outline-none focus:ring-1 focus:ring-red-600">
+                           class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-red-600 focus:outline-none focus:ring-1 focus:ring-red-600">
 
-                    <select name="orden" oncharge="this.form.submit()"
+                    <select name="orden" onchange="this.form.submit()"
                             class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-red-600 focus:outline-none focus:ring-1 focus:ring-red-600">
                         <option value="nombre" @selected($sort === 'nombre')>Nombre</option>
                         <option value="precio-asc" @selected($sort === 'precio-asc')>Precio: de menor a mayor</option>
-                        <option value="precio-desc" @selected($sort === 'precio-desc')>Precio: de mayor a menor</option>    
+                        <option value="precio-desc" @selected($sort === 'precio-desc')>Precio: de mayor a menor</option>
                     </select>
 
                     <button type="submit" class="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm hover:border-red-600">

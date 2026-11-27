@@ -17,7 +17,6 @@
                 <a href="{{ route('catalog') }}" class="text-sm hover:text-red-700">Productos</a>
             </div>
 
-
             <nav class="flex items-center gap-4 text-sm">
                 @auth
                     <a href="{{ route('account') }}" class="hover:text-red-700">Mi cuenta</a>

@@ -5,7 +5,7 @@
     <nav class="text-sm text-neutral-500">
         <a href="{{ route('catalog') }}" class="hover:text-red-700">Productos</a>
         /
-        <a href="{{ route('catalog.category', $product->category->slug) }}" class="hover:text-red-700">{{ $product->category->name }}</a> 
+        <a href="{{ route('catalog.category', $product->category->slug) }}" class="hover:text-red-700">{{ $product->category->name }}</a>
     </nav>
 
     <div class="mt-4 grid gap-8 md:grid-cols-2">
@@ -87,7 +87,7 @@
                 </div>
             @endif
 
-            
+            {{-- El carrito llega en el siguiente paso --}}
             <div class="mt-8">
                 <button type="button" disabled class="w-full cursor-not-allowed rounded-md bg-red-700 px-4 py-3 font-medium text-white opacity-50">
                     Añadir al carrito
@@ -111,7 +111,7 @@
 
             <dl class="mt-2 space-y-2 text-sm">
                 @if ($product->origin)
-                    <div class="flex gap-2"><dt class="font-medium">Origen:</dt><dd class="text-neutral-700">{{ $product->origin }}</dd>"</div>
+                    <div class="flex gap-2"><dt class="font-medium">Origen:</dt><dd class="text-neutral-700">{{ $product->origin }}</dd></div>
                 @endif
 
                 @if ($product->storage_notes)

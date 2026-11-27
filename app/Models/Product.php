@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\UnitType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -45,6 +46,14 @@ class Product extends Model
         ];
     }
 
+    // Productos que se pueden ver y comprar en la web: activos, no borrados
+    // (el borrado lógico ya los excluye) y de una categoría activa
+    public function scopeVisible(Builder $query): void
+    {
+        $query->where('is_active', true)
+            ->whereHas('category', fn (Builder $category) => $category->where('is_active', true));
+    }
+    
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);

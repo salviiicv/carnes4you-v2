@@ -82,10 +82,10 @@ class CatalogController extends Controller
                 ->orWhere('short_description', 'ilike', $like));
         }
 
-        // Precio con IVA = precio neto x (1 + IVA / 100)
+        // Precio con IVA = precio neto × (1 + IVA / 100)
         match ($sort) {
-            'precio_asc' => $query->orderByRaw('price_net * (1 + vat_rate / 100) asc'),
-            'precio_desc' => $query->orderByRaw('price_net * (1 + vat_rate / 100) desc'),
+            'precio-asc' => $query->orderByRaw('price_net * (1 + vat_rate / 100) asc'),
+            'precio-desc' => $query->orderByRaw('price_net * (1 + vat_rate / 100) desc'),
             default => $query->orderBy('name'),
         };
 
@@ -96,18 +96,17 @@ class CatalogController extends Controller
             'products' => $query->paginate(12)->withQueryString(),
             'categories' => Category::whereNull('parent_id')
                 ->where('is_active', true)
-                ->with(['children' => fn($q) => $q->where('is_active', true)->orderBy('sort_order')->orderBy('name')])
+                ->with(['children' => fn ($q) => $q->where('is_active', true)->orderBy('sort_order')->orderBy('name')])
                 ->orderBy('sort_order')
                 ->orderBy('name')
                 ->get(),
             'search' => $search,
             'sort' => $sort,
         ]);
+    }
 
     // Productos que se pueden ver en la web: activos, no borrados (lo hace el borrado lógico)
     // y de una categoría activa
-    }
-
     private function visibleProducts()
     {
         return Product::query()
