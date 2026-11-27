@@ -16,10 +16,14 @@ class Product extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'category_id', 'supplier_id', 'name', 'slug', 'sku', 'barcode', 'short_description', 'description', 'unit_type', 'is_pack', 'pack_contents', 'allergens', 'price_net', 'vat_rate', 'cost_price', 'min_quantity', 'step_quantity', 'origin', 'storage_notes', 'is_featured', 'is_active',
+        'category_id', 'supplier_id', 'name', 'slug', 'sku', 'barcode',
+        'short_description', 'description', 'unit_type', 'is_pack', 'pack_contents',
+        'allergens', 'price_net', 'vat_rate', 'cost_price',
+        'min_quantity', 'step_quantity', 'origin', 'storage_notes',
+        'is_featured', 'is_active',
     ];
 
-    // MIsmos valores por defecto que la base de datos
+    // Mismos valores por defecto que la base de datos
     protected $attributes = [
         'is_pack' => false,
         'vat_rate' => '10.00',
@@ -53,7 +57,7 @@ class Product extends Model
         $query->where('is_active', true)
             ->whereHas('category', fn (Builder $category) => $category->where('is_active', true));
     }
-    
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
@@ -75,8 +79,9 @@ class Product extends Model
         return $this->belongsToMany(PreparationType::class, 'preparation_type_product');
     }
 
-    // La imagen principal es siempre la primera por order
-    // Primero se quitan todas las marcas y después se marca la primera, así nunca hay dos principales a la vez (lo impide la base de datos)
+    // La imagen principal es siempre la primera por orden.
+    // Primero se quitan todas las marcas y después se marca la primera, así nunca
+    // hay dos principales a la vez (lo impide la base de datos).
     public function refreshPrimaryImage(): void
     {
         DB::transaction(function () {

@@ -19,9 +19,8 @@ class HomeController extends Controller
                 ->get(),
 
             // Productos destacados visibles
-            'featured' => Product::where('is_active', true)
+            'featured' => Product::visible()
                 ->where('is_featured', true)
-                ->whereHas('category', fn ($query) => $query->where('is_active', true))
                 ->with(['category', 'images'])
                 ->orderBy('name')
                 ->limit(8)

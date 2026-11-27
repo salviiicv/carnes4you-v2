@@ -30,7 +30,7 @@ class CatalogController extends Controller
     // Ficha de un producto. Si no es visible, 404.
     public function show(string $slug): View
     {
-        $product = $this->visibleProducts()
+        $product = Product::visible()
             ->where('slug', $slug)
             ->with([
                 'category',
@@ -39,7 +39,7 @@ class CatalogController extends Controller
             ])
             ->firstOrFail();
 
-        $related = $this->visibleProducts()
+        $related = Product::visible()
             ->where('category_id', $product->category_id)
             ->whereKeyNot($product->id)
             ->with(['category', 'images'])
@@ -62,7 +62,7 @@ class CatalogController extends Controller
             $sort = 'nombre';
         }
 
-        $query = $this->visibleProducts()->with(['category', 'images']);
+        $query = Product::visible()->with(['category', 'images']);
 
         if ($category !== null) {
             $categoryIds = $category->children()
@@ -103,14 +103,5 @@ class CatalogController extends Controller
             'search' => $search,
             'sort' => $sort,
         ]);
-    }
-
-    // Productos que se pueden ver en la web: activos, no borrados (lo hace el borrado lógico)
-    // y de una categoría activa
-    private function visibleProducts()
-    {
-        return Product::query()
-            ->where('is_active', true)
-            ->whereHas('category', fn ($query) => $query->where('is_active', true));
     }
 }

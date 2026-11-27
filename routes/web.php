@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\CartController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\HomeController;
 use Illuminate\Support\Facades\Route;
@@ -53,6 +54,12 @@ Route::middleware('auth')->group(function () {
     Route::post('/email/verificacion', [EmailVerificationController::class, 'send'])
         ->middleware('throttle:6,1')
         ->name('verification.send');
+
+    // Carrito: hace falta cuenta, pero no el email verificado (eso se pide al hacer el pedido)
+    Route::get('/carrito', [CartController::class, 'show'])->name('cart');
+    Route::post('/carrito', [CartController::class, 'store'])->name('cart.store');
+    Route::patch('/carrito/{item}', [CartController::class, 'update'])->whereNumber('item')->name('cart.update');
+    Route::delete('/carrito/{item}', [CartController::class, 'destroy'])->whereNumber('item')->name('cart.destroy');
 
     // Solo con el email verificado
     Route::middleware('verified')->group(function () {

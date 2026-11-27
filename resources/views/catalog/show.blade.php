@@ -72,27 +72,78 @@
                 </div>
             @endif
 
-            @if ($product->preparationTypes->isNotEmpty())
-                <div class="mt-6">
-                    <h2 class="font-semibold">Preparaciones disponibles</h2>
-                    <ul class="mt-1 list-inside list-disc text-sm text-neutral-700">
-                        @foreach ($product->preparationTypes as $preparation)
-                            @php($extra = Price::grossFromNet((string) $preparation->extra_price_net, (string) $product->vat_rate))
-                            <li>
-                                {{ $preparation->name }}
-                                <span class="text-neutral-500">{{ $extra > 0 ? '(+' . Price::format($extra) . ')' : '(sin coste)' }}</span>
-                            </li>
-                        @endforeach
-                    </ul>
-                </div>
-            @endif
+            {{-- Añadir al carrito --}}
+            <div class="mt-8 rounded-lg border border-neutral-200 bg-white p-5">
+                @auth
+                    <form method="POST" action="{{ route('cart.store') }}" class="space-y-4">
+                        @csrf
+                        <input type="hidden" name="product_id" value="{{ $product->id }}">
 
-            {{-- El carrito llega en el siguiente paso --}}
-            <div class="mt-8">
-                <button type="button" disabled class="w-full cursor-not-allowed rounded-md bg-red-700 px-4 py-3 font-medium text-white opacity-50">
-                    Añadir al carrito
-                </button>
-                <p class="mt-2 text-xs text-neutral-500">El carrito estará disponible muy pronto.</p>
+                        <div>
+                            <label for="quantity" class="block text-sm font-medium text-neutral-800">
+                                Cantidad ({{ Price::unitLabel($product) }})
+                            </label>
+                            <input
+                                id="quantity"
+                                name="quantity"
+                                type="text"
+                                inputmode="decimal"
+                                value="{{ old('quantity', Price::quantityInput((string) $product->min_quantity)) }}"
+                                required
+                                class="mt-1 block w-40 rounded-md border border-neutral-300 bg-white px-3 py-2 shadow-sm focus:border-red-600 focus:outline-none focus:ring-1 focus:ring-red-600"
+                            >
+                            @error('quantity')
+                                <p class="mt-1 text-sm text-red-700">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        @if ($product->preparationTypes->isNotEmpty())
+                            <div>
+                                <label for="preparation_type_id" class="block text-sm font-medium text-neutral-800">Preparación</label>
+                                <select
+                                    id="preparation_type_id"
+                                    name="preparation_type_id"
+                                    class="mt-1 block w-full rounded-md border border-neutral-300 bg-white px-3 py-2 shadow-sm focus:border-red-600 focus:outline-none focus:ring-1 focus:ring-red-600"
+                                >
+                                    <option value="">Sin preparación</option>
+                                    @foreach ($product->preparationTypes as $preparation)
+                                        @php($extra = Price::grossFromNet((string) $preparation->extra_price_net, (string) $product->vat_rate))
+                                        <option value="{{ $preparation->id }}" @selected((string) old('preparation_type_id') === (string) $preparation->id)>
+                                            {{ $preparation->name }}{{ $extra > 0 ? ' (+' . Price::format($extra) . ')' : '' }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                                @error('preparation_type_id')
+                                    <p class="mt-1 text-sm text-red-700">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        @endif
+
+                        <div>
+                            <label for="notes" class="block text-sm font-medium text-neutral-800">Nota para el carnicero (opcional)</label>
+                            <input
+                                id="notes"
+                                name="notes"
+                                type="text"
+                                maxlength="255"
+                                value="{{ old('notes') }}"
+                                placeholder="Grosor 1 cm, sin grasa..."
+                                class="mt-1 block w-full rounded-md border border-neutral-300 bg-white px-3 py-2 shadow-sm focus:border-red-600 focus:outline-none focus:ring-1 focus:ring-red-600"
+                            >
+                            @error('notes')
+                                <p class="mt-1 text-sm text-red-700">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        <x-button>Añadir al carrito</x-button>
+                    </form>
+                @else
+                    <p class="text-sm text-neutral-700">Para hacer un pedido necesitas una cuenta.</p>
+                    <div class="mt-3 flex gap-3">
+                        <a href="{{ route('login') }}" class="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800">Entrar</a>
+                        <a href="{{ route('register') }}" class="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:border-red-600">Crear cuenta</a>
+                    </div>
+                @endauth
             </div>
         </div>
     </div>

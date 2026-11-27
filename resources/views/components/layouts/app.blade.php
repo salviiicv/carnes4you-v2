@@ -19,7 +19,19 @@
 
             <nav class="flex items-center gap-4 text-sm">
                 @auth
+                    @php
+                        $cartLines = app(\App\Services\CartService::class)->lineCount(auth()->user());
+                    @endphp
+
+                    <a href="{{ route('cart') }}" class="hover:text-red-700">
+                        Carrito
+                        @if ($cartLines > 0)
+                            <span class="ml-1 rounded-full bg-red-700 px-2 py-0.5 text-xs font-medium text-white">{{ $cartLines }}</span>
+                        @endif
+                    </a>
+
                     <a href="{{ route('account') }}" class="hover:text-red-700">Mi cuenta</a>
+
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
                         <button type="submit" class="hover:text-red-700">Salir</button>
