@@ -57,6 +57,12 @@ final class Price
         return number_format($cents / 100, 2, ',', '.') . ' €';
     }
 
+    // 1173 => "11.73" (para guardar en la base de datos)
+    public static function centsToDecimal(int $cents): string
+    {
+        return sprintf('%d.%02d', intdiv($cents, 100), $cents % 100);
+    }
+
     // Unidad para mostrar junto al precio
     public static function unitLabel(Product $product): string
     {
@@ -118,18 +124,18 @@ final class Price
         return self::fromThousandths(self::toUnits($a, 3) + self::toUnits($b, 3));
     }
 
-    // 750 => "0.750"
-    private static function fromThousandths(int $thousandths): string
-    {
-        return sprintf('%d.%03d', intdiv($thousandths, 1000), $thousandths % 1000);
-    }
-
     // "11.7273" con 4 decimales => 117273. Sin pasar por float.
-    private static function toUnits(string $value, int $decimals): int
+    public static function toUnits(string $value, int $decimals): int
     {
         [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '');
         $fraction = str_pad(substr($fraction, 0, $decimals), $decimals, '0');
 
         return (int) ($whole . $fraction);
+    }
+
+    // 750 => "0.750"
+    private static function fromThousandths(int $thousandths): string
+    {
+        return sprintf('%d.%03d', intdiv($thousandths, 1000), $thousandths % 1000);
     }
 }

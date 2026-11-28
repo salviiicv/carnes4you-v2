@@ -7,7 +7,9 @@ use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CatalogController;
+use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\OrderController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
@@ -63,11 +65,31 @@ Route::middleware('auth')->group(function () {
 
     // Solo con el email verificado
     Route::middleware('verified')->group(function () {
+        // Hacer el pedido
+        Route::get('/pedido', [CheckoutController::class, 'show'])->name('checkout');
+        Route::post('/pedido/descuento', [CheckoutController::class, 'applyDiscount'])
+            ->middleware('throttle:10,1')
+            ->name('checkout.discount');
+        Route::delete('/pedido/descuento', [CheckoutController::class, 'removeDiscount'])->name('checkout.discount.remove');
+        Route::post('/pedido', [CheckoutController::class, 'place'])
+            ->middleware('throttle:10,1')
+            ->name('checkout.place');
+
+        // Mi cuenta
         Route::view('/mi-cuenta', 'account.show')->name('account');
 
         Route::get('/mi-cuenta/datos', [ProfileController::class, 'edit'])->name('account.profile');
         Route::put('/mi-cuenta/datos', [ProfileController::class, 'update']);
         Route::put('/mi-cuenta/contrasena', [ProfileController::class, 'updatePassword'])
             ->middleware('throttle:6,1');
+
+        // Mis pedidos
+        Route::get('/mi-cuenta/pedidos', [OrderController::class, 'index'])->name('orders');
+        Route::get('/mi-cuenta/pedidos/{number}', [OrderController::class, 'show'])
+            ->where('number', 'C4Y-\d{4}-\d{6}')
+            ->name('orders.show');
+        Route::post('/mi-cuenta/pedidos/{number}/cancelar', [OrderController::class, 'cancel'])
+            ->where('number', 'C4Y-\d{4}-\d{6}')
+            ->name('orders.cancel');
     });
 });

@@ -3,6 +3,10 @@
 <x-layouts.app title="Carrito">
     <h1 class="text-2xl font-bold">Tu carrito</h1>
 
+    @error('cart')
+        <div class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{{ $message }}</div>
+    @enderror
+
     @if (count($summary['lines']) === 0)
         <div class="mt-6 rounded-lg border border-dashed border-neutral-300 p-10 text-center">
             <p class="text-neutral-600">Tu carrito está vacío.</p>
@@ -117,12 +121,18 @@
                         </div>
                     </dl>
 
-                    {{-- El pedido llega en el siguiente paso --}}
-                    <button type="button" disabled class="mt-5 w-full cursor-not-allowed rounded-md bg-red-700 px-4 py-3 font-medium text-white opacity-50">
-                        Continuar con el pedido
-                    </button>
+                    @if ($summary['has_unavailable'])
+                        <button type="button" disabled class="mt-5 w-full cursor-not-allowed rounded-md bg-red-700 px-4 py-3 font-medium text-white opacity-50">
+                            Continuar con el pedido
+                        </button>
+                    @else
+                        <a href="{{ route('checkout') }}" class="mt-5 block w-full rounded-md bg-red-700 px-4 py-3 text-center font-medium text-white hover:bg-red-800">
+                            Continuar con el pedido
+                        </a>
+                    @endif
+
                     <p class="mt-2 text-xs text-neutral-500">
-                        Los precios incluyen IVA en el total. Recogerás tu pedido en la tienda.
+                        Recogerás tu pedido en la tienda que elijas.
                     </p>
                 </div>
             </aside>
