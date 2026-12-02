@@ -27,28 +27,69 @@
         Hecho el {{ $order->placed_at->timezone('Europe/Madrid')->format('d/m/Y \a \l\a\s H:i') }}
     </p>
 
+    @error('payment')
+        <div class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{{ $message }}</div>
+    @enderror
+
     {{-- Pendiente de pago --}}
     @if ($order->fulfillment_status === FulfillmentStatus::PendingPayment)
-        <div class="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-5">
-            <h2 class="font-semibold text-amber-900">Pendiente de pago</h2>
-            <p class="mt-1 text-sm text-amber-800">
-                Tienes hasta las {{ $order->payment_expires_at->timezone('Europe/Madrid')->format('H:i') }}
-                (del {{ $order->payment_expires_at->timezone('Europe/Madrid')->format('d/m/Y') }}) para pagarlo.
-                Pasado ese plazo, el pedido se cancela solo.
-            </p>
-
-            <div class="mt-4 flex flex-wrap items-center gap-4">
-                {{-- El pago con tarjeta llega en el siguiente paso --}}
-                <button type="button" disabled class="cursor-not-allowed rounded-md bg-red-700 px-5 py-2 font-medium text-white opacity-50">
-                    Pagar ahora
-                </button>
-
-                <form method="POST" action="{{ route('orders.cancel', $order->order_number) }}"
-                      onsubmit="return confirm('¿Seguro que quieres cancelar el pedido?')">
-                    @csrf
-                    <button type="submit" class="text-sm text-red-700 hover:underline">Cancelar el pedido</button>
-                </form>
+        @if (request('pago') === 'ok')
+            {{-- El cliente ya ha pagado en Stripe y estamos esperando la confirmación: se recarga solo unas veces --}}
+            <div class="mt-6 rounded-lg border border-blue-200 bg-blue-50 p-5">
+                <h2 class="font-semibold text-blue-900">Estamos confirmando tu pago…</h2>
+                <p class="mt-1 text-sm text-blue-800">Esta página se actualizará sola en unos segundos.</p>
             </div>
+
+            <script>
+                setTimeout(function () {
+                    var url = new URL(window.location.href);
+                    var attempt = parseInt(url.searchParams.get('n') || '0', 10);
+
+                    if (attempt < 10) {
+                        url.searchParams.set('n', attempt + 1);
+                        window.location.href = url.toString();
+                    }
+                }, 3000);
+            </script>
+        @else
+            <div class="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-5">
+                <h2 class="font-semibold text-amber-900">Pendiente de pago</h2>
+
+                @if (request('pago') === 'cancelado')
+                    <p class="mt-1 text-sm text-amber-800">No se ha completado el pago. Puedes volver a intentarlo.</p>
+                @endif
+
+                <p class="mt-1 text-sm text-amber-800">
+                    Tienes hasta las {{ $order->payment_expires_at->timezone('Europe/Madrid')->format('H:i') }}
+                    (del {{ $order->payment_expires_at->timezone('Europe/Madrid')->format('d/m/Y') }}) para pagarlo.
+                    Pasado ese plazo, el pedido se cancela solo.
+                </p>
+
+                <div class="mt-4 flex flex-wrap items-center gap-4">
+                    <form method="POST" action="{{ route('orders.pay', $order->order_number) }}">
+                        @csrf
+                        <button type="submit" class="rounded-md bg-red-700 px-5 py-2 font-medium text-white hover:bg-red-800">
+                            Pagar ahora
+                        </button>
+                    </form>
+
+                    <form method="POST" action="{{ route('orders.cancel', $order->order_number) }}"
+                          onsubmit="return confirm('¿Seguro que quieres cancelar el pedido?')">
+                        @csrf
+                        <button type="submit" class="text-sm text-red-700 hover:underline">Cancelar el pedido</button>
+                    </form>
+                </div>
+            </div>
+        @endif
+    @endif
+
+    {{-- Pagado --}}
+    @if ($order->payment_status === OrderPaymentStatus::Paid && $order->fulfillment_status === FulfillmentStatus::Received)
+        <div class="mt-6 rounded-lg border border-green-200 bg-green-50 p-5">
+            <h2 class="font-semibold text-green-900">¡Pago recibido!</h2>
+            <p class="mt-1 text-sm text-green-800">
+                Hemos recibido tu pedido. Te avisaremos por email cuando esté listo para recoger.
+            </p>
         </div>
     @endif
 

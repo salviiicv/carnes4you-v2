@@ -10,9 +10,17 @@ use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\StripeWebhookController;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
+
+// Aviso de Stripe. No lleva la protección contra falsificación de formularios (no viene de un
+// navegador): se protege comprobando la firma que Stripe incluye en cada aviso.
+Route::post('/stripe/webhook', StripeWebhookController::class)
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('stripe.webhook');
 
 // Catálogo público
 Route::get('/productos', [CatalogController::class, 'index'])->name('catalog');
@@ -88,6 +96,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/mi-cuenta/pedidos/{number}', [OrderController::class, 'show'])
             ->where('number', 'C4Y-\d{4}-\d{6}')
             ->name('orders.show');
+        Route::post('/mi-cuenta/pedidos/{number}/pagar', [OrderController::class, 'pay'])
+            ->middleware('throttle:10,1')
+            ->where('number', 'C4Y-\d{4}-\d{6}')
+            ->name('orders.pay');
         Route::post('/mi-cuenta/pedidos/{number}/cancelar', [OrderController::class, 'cancel'])
             ->where('number', 'C4Y-\d{4}-\d{6}')
             ->name('orders.cancel');

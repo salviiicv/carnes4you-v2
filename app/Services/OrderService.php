@@ -18,10 +18,14 @@ use Illuminate\Validation\ValidationException;
 
 class OrderService
 {
+    // Total mínimo para poder pagar online (Stripe no admite menos de 0,50 €)
+    private const MIN_TOTAL_CENTS = 50;
+
     public function __construct(
         private CartService $carts,
         private PricingService $pricing,
         private DiscountService $discounts,
+        private PaymentService $payments,
     ) {
     }
 
@@ -63,6 +67,12 @@ class OrderService
             }
 
             $quote = $this->pricing->quote($lines, $discount);
+
+            if ($quote['total'] < self::MIN_TOTAL_CENTS) {
+                throw ValidationException::withMessages([
+                    'cart' => 'El total del pedido debe ser de al menos ' . Price::format(self::MIN_TOTAL_CENTS) . ' para poder pagarlo online.',
+                ]);
+            }
 
             $now = now();
 
@@ -147,7 +157,7 @@ class OrderService
     // Devuelve false si el pedido ya no está en ese estado.
     public function cancelUnpaid(Order $order, ?User $by, string $note): bool
     {
-        return DB::transaction(function () use ($order, $by, $note) {
+        $cancelled = DB::transaction(function () use ($order, $by, $note) {
             // Se bloquea el pedido: si a la vez llega el pago, solo gana uno de los dos
             $locked = Order::whereKey($order->id)->lockForUpdate()->first();
 
@@ -176,5 +186,12 @@ class OrderService
 
             return true;
         });
+
+        // Ya fuera de la transacción: se cierra la pantalla de pago que pudiera estar abierta
+        if ($cancelled) {
+            $this->payments->expirePendingSession($order);
+        }
+
+        return $cancelled;
     }
 }
