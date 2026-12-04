@@ -10,3 +10,6 @@ Artisan::command('inspire', function () {
 
 // Cada minuto se cancelan los pedidos online que no se han pagado a tiempo
 Schedule::command('orders:expire-unpaid')->everyMinute();
+
+// Cada 5 minutos se marcan como no recogidos los pedidos listos cuya reserva ha vencido
+Schedule::command('orders:expire-ready')->everyFiveMinutes();

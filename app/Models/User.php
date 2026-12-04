@@ -19,9 +19,9 @@ class User extends Authenticatable implements FilamentUser, HasName, MustVerifyE
 {
     use HasFactory, Notifiable, SoftDeletes;
 
-    // Solo lo que puede rellenar el propio usuario en un formulario
-    // role, is_active, employee_code, pin_* e internal_notes NO están aqui
-    // a propósito: se asignan siempre de forma explícita (evita escalada de privilegios)
+    // Solo lo que puede rellenar el propio usuario en un formulario.
+    // role, is_active, employee_code, pin_* e internal_notes NO están aquí
+    // a propósito: se asignan siempre de forma explícita (evita escalada de privilegios).
     protected $fillable = [
         'name',
         'surname',
@@ -59,19 +59,29 @@ class User extends Authenticatable implements FilamentUser, HasName, MustVerifyE
         return Attribute::set(fn (?string $value) => $value === null ? null : mb_strtolower(trim($value)));
     }
 
-    // Quién puede entrar al panel de administración: solo administraciones activos con el email verificado
+    // Quién puede entrar a cada panel. En los dos hace falta cuenta activa con el email verificado.
+    //  - admin: solo administradores
+    //  - tienda: empleados y administradores (gestión de pedidos)
     public function canAccessPanel(Panel $panel): bool
     {
-        return $panel->getId() === 'admin' && $this->isAdmin() && $this->is_active && $this->hasVerifiedEmail();
+        if (! $this->is_active || ! $this->hasVerifiedEmail()) {
+            return false;
+        }
+
+        return match ($panel->getId()) {
+            'admin' => $this->isAdmin(),
+            'tienda' => $this->isAdmin() || $this->isEmployee(),
+            default => false,
+        };
     }
 
-    // Nombre que muetra Filament (nombre y apellidos)
+    // Nombre que muestra Filament (nombre y apellidos)
     public function getFilamentName(): string
     {
         return trim($this->name . ' ' . $this->surname);
     }
 
-    // Direcciones del usuario (las borradas no salen)
+    // Direcciones del usuario (las borradas lógicamente no salen)
     public function addresses(): HasMany
     {
         return $this->hasMany(Address::class);
