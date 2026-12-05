@@ -11,6 +11,8 @@ use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\StripeWebhookController;
+use App\Http\Controllers\TpvController;
+use App\Http\Middleware\EnsureTpvDevice;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
@@ -21,6 +23,19 @@ Route::get('/', HomeController::class)->name('home');
 Route::post('/stripe/webhook', StripeWebhookController::class)
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('stripe.webhook');
+
+// TPV (terminal punto de venta). Cada terminal solo funciona desde su equipo registrado.
+Route::prefix('tpv')->group(function () {
+    Route::get('/activar', [TpvController::class, 'activateForm'])->name('tpv.activate');
+    Route::post('/activar', [TpvController::class, 'activate'])->middleware('throttle:5,1');
+
+    Route::middleware(EnsureTpvDevice::class)->group(function () {
+        Route::get('/', [TpvController::class, 'home'])->name('tpv');
+        Route::post('/identificar', [TpvController::class, 'identify'])
+            ->middleware('throttle:20,1')
+            ->name('tpv.identify');
+    });
+});
 
 // Catálogo público
 Route::get('/productos', [CatalogController::class, 'index'])->name('catalog');
