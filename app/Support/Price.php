@@ -51,16 +51,32 @@ final class Price
         return ['net' => $net, 'vat' => $vat, 'gross' => $net + $vat];
     }
 
-    // 1290 => "12,90 €"
+    // 1290 => "12,90 €" y -100 => "-1,00 €"
     public static function format(int $cents): string
     {
         return number_format($cents / 100, 2, ',', '.') . ' €';
     }
 
-    // 1173 => "11.73" (para guardar en la base de datos)
+    // 1173 => "11.73" y -100 => "-1.00" (para guardar en la base de datos)
     public static function centsToDecimal(int $cents): string
     {
-        return sprintf('%d.%02d', intdiv($cents, 100), $cents % 100);
+        $sign = $cents < 0 ? '-' : '';
+        $abs = abs($cents);
+
+        return $sign . sprintf('%d.%02d', intdiv($abs, 100), $abs % 100);
+    }
+
+    // Lee un importe escrito por una persona ("150", "12,5", "12.50") y lo devuelve en céntimos.
+    // Devuelve null si no es un importe válido.
+    public static function parseMoney(string $input): ?int
+    {
+        $value = str_replace(',', '.', trim($input));
+
+        if (! preg_match('/^\d{1,7}(\.\d{1,2})?$/', $value)) {
+            return null;
+        }
+
+        return self::toUnits($value, 2);
     }
 
     // Unidad para mostrar junto al precio

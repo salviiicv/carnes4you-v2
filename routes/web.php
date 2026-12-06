@@ -11,6 +11,7 @@ use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\StripeWebhookController;
+use App\Http\Controllers\TpvCashController;
 use App\Http\Controllers\TpvController;
 use App\Http\Middleware\EnsureTpvDevice;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -31,9 +32,20 @@ Route::prefix('tpv')->group(function () {
 
     Route::middleware(EnsureTpvDevice::class)->group(function () {
         Route::get('/', [TpvController::class, 'home'])->name('tpv');
-        Route::post('/identificar', [TpvController::class, 'identify'])
+
+        // Caja: cada operación pide el código y el PIN del empleado
+        Route::post('/caja/abrir', [TpvCashController::class, 'open'])
             ->middleware('throttle:20,1')
-            ->name('tpv.identify');
+            ->name('tpv.cash.open');
+        Route::post('/caja/movimiento', [TpvCashController::class, 'movement'])
+            ->middleware('throttle:20,1')
+            ->name('tpv.cash.movement');
+        Route::post('/caja/cerrar', [TpvCashController::class, 'close'])
+            ->middleware('throttle:20,1')
+            ->name('tpv.cash.close');
+        Route::get('/caja/{session}/resumen', [TpvCashController::class, 'summary'])
+            ->whereNumber('session')
+            ->name('tpv.cash.summary');
     });
 });
 

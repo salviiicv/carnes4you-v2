@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\TpvSession;
 use App\Models\TpvTerminal;
-use App\Services\TpvAuthService;
+use App\Services\CashRegisterService;
 use App\Support\DeviceToken;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -58,31 +58,30 @@ class TpvController extends Controller
         return redirect()->route('tpv');
     }
 
-    // Pantalla inicial del TPV
-    public function home(Request $request): View
+    // Pantalla inicial: estado de la caja y operaciones
+    public function home(Request $request, CashRegisterService $cash): View
     {
         /** @var TpvTerminal $terminal */
         $terminal = $request->attributes->get('tpv_terminal');
+
+        $session = $cash->currentSession($terminal);
+
+        // Aviso de caja olvidada: abierta desde un día anterior
+        $overnight = $session !== null
+            && $session->opened_at->timezone('Europe/Madrid')->toDateString() < now('Europe/Madrid')->toDateString();
 
         return view('tpv.home', [
             'terminal' => $terminal,
-            'session' => TpvSession::where('tpv_terminal_id', $terminal->id)->whereNull('closed_at')->first(),
+            'session' => $session,
+            'overnight' => $overnight,
+            'totals' => $session ? $cash->totals($session) : null,
+            'movements' => $session
+                ? $session->cashMovements()->with('user')->latest('id')->limit(20)->get()
+                : collect(),
+            'lastClosed' => TpvSession::where('tpv_terminal_id', $terminal->id)
+                ->whereNotNull('closed_at')
+                ->latest('closed_at')
+                ->first(),
         ]);
-    }
-
-    // Comprobación de identificación (provisional: en los siguientes pasos se usa al abrir caja y al vender)
-    public function identify(Request $request, TpvAuthService $auth): RedirectResponse
-    {
-        /** @var TpvTerminal $terminal */
-        $terminal = $request->attributes->get('tpv_terminal');
-
-        $data = $request->validate([
-            'employee_code' => ['required', 'string', 'max:20'],
-            'pin' => ['required', 'string', 'max:6'],
-        ]);
-
-        $employee = $auth->authenticate($terminal, $data['employee_code'], $data['pin']);
-
-        return redirect()->route('tpv')->with('status', 'Identificación correcta: ' . trim($employee->name . ' ' . $employee->surname));
     }
 }
