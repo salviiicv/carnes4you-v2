@@ -33,6 +33,12 @@ Route::prefix('tpv')->group(function () {
     Route::middleware(EnsureTpvDevice::class)->group(function () {
         Route::get('/', [TpvController::class, 'home'])->name('tpv');
 
+        // Venta de mostrador y ticket
+        Route::get('/venta', [TpvController::class, 'sale'])->name('tpv.sale');
+        Route::get('/venta/{number}/ticket', [TpvController::class, 'ticket'])
+            ->where('number', 'C4Y-\d{4}-\d{6}')
+            ->name('tpv.sale.ticket');
+
         // Caja: cada operación pide el código y el PIN del empleado
         Route::post('/caja/abrir', [TpvCashController::class, 'open'])
             ->middleware('throttle:20,1')

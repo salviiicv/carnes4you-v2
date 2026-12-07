@@ -8,10 +8,10 @@
     <title>{{ $title ? $title . ' · ' : '' }}TPV carnes4you</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="flex min-h-screen flex-col bg-neutral-100 text-neutral-900 antialiased">
+<body class="flex min-h-screen flex-col bg-neutral-100 text-neutral-900 antialiased print:bg-white">
 
-    <header class="bg-neutral-900 text-white">
-        <div class="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+    <header class="bg-neutral-900 text-white print:hidden">
+        <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
             <span class="text-lg font-bold">carnes4you <span class="font-normal text-red-400">TPV</span></span>
 
             @if ($terminal)
@@ -22,9 +22,9 @@
         </div>
     </header>
 
-    <main class="mx-auto w-full max-w-5xl flex-1 px-4 py-6">
+    <main class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 print:max-w-none print:p-0">
         @if (session('status'))
-            <div class="mb-6 rounded-md border border-green-200 bg-green-50 px-4 py-3 text-green-800">
+            <div class="mb-6 rounded-md border border-green-200 bg-green-50 px-4 py-3 text-green-800 print:hidden">
                 {{ session('status') }}
             </div>
         @endif

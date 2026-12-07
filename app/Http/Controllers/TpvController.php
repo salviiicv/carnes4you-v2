@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Order;
 use App\Models\TpvSession;
 use App\Models\TpvTerminal;
 use App\Services\CashRegisterService;
@@ -78,10 +79,44 @@ class TpvController extends Controller
             'movements' => $session
                 ? $session->cashMovements()->with('user')->latest('id')->limit(20)->get()
                 : collect(),
+            'sales' => $session
+                ? Order::where('tpv_session_id', $session->id)->latest('id')->limit(10)->get()
+                : collect(),
             'lastClosed' => TpvSession::where('tpv_terminal_id', $terminal->id)
                 ->whereNotNull('closed_at')
                 ->latest('closed_at')
                 ->first(),
+        ]);
+    }
+
+    // Pantalla de venta (el componente Livewire hace el trabajo)
+    public function sale(Request $request, CashRegisterService $cash): View|RedirectResponse
+    {
+        /** @var TpvTerminal $terminal */
+        $terminal = $request->attributes->get('tpv_terminal');
+
+        if ($cash->currentSession($terminal) === null) {
+            return redirect()->route('tpv')->with('status', 'Abre la caja para poder vender.');
+        }
+
+        return view('tpv.sale', ['terminal' => $terminal]);
+    }
+
+    // Ticket de una venta de mostrador de esta tienda
+    public function ticket(Request $request, string $number): View
+    {
+        /** @var TpvTerminal $terminal */
+        $terminal = $request->attributes->get('tpv_terminal');
+
+        $order = Order::with(['items', 'payments', 'store', 'employee'])
+            ->where('order_number', $number)
+            ->where('channel', 'tpv')
+            ->where('store_id', $terminal->store_id)
+            ->firstOrFail();
+
+        return view('tpv.ticket', [
+            'terminal' => $terminal,
+            'order' => $order,
         ]);
     }
 }

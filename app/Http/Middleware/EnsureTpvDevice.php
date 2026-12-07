@@ -2,8 +2,7 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\TpvTerminal;
-use App\Support\DeviceToken;
+use App\Services\TpvDeviceResolver;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -13,20 +12,15 @@ use Symfony\Component\HttpFoundation\Response;
 // se vuelve a la pantalla de activación.
 class EnsureTpvDevice
 {
+    public function __construct(private TpvDeviceResolver $devices)
+    {
+    }
+
     public function handle(Request $request, Closure $next): Response
     {
-        $token = $request->cookie('tpv_device');
+        $terminal = $this->devices->resolve($request);
 
-        $terminal = null;
-
-        if (is_string($token) && $token !== '') {
-            $terminal = TpvTerminal::with('store')
-                ->where('device_token_hash', DeviceToken::hash($token))
-                ->where('is_active', true)
-                ->first();
-        }
-
-        if ($terminal === null || $terminal->store === null || ! $terminal->store->is_active) {
+        if ($terminal === null) {
             return redirect()->route('tpv.activate');
         }
 

@@ -99,10 +99,9 @@
                     El efectivo esperado no se muestra hasta cerrar la caja, para que el recuento sea honesto.
                 </p>
 
-                {{-- La pantalla de venta llega en el siguiente paso --}}
-                <button type="button" disabled class="mt-5 w-full cursor-not-allowed rounded-md bg-neutral-900 px-4 py-3 text-lg font-medium text-white opacity-40">
-                    Nueva venta (próximo paso)
-                </button>
+                <a href="{{ route('tpv.sale') }}" class="mt-5 block w-full rounded-md bg-neutral-900 px-4 py-4 text-center text-xl font-bold text-white hover:bg-neutral-700">
+                    Nueva venta
+                </a>
             </div>
 
             {{-- Operaciones --}}
@@ -188,6 +187,29 @@
                     </form>
                 </div>
             </div>
+        </div>
+
+        {{-- Ventas de la jornada --}}
+        <div class="mt-6 rounded-lg border border-neutral-200 bg-white p-6">
+            <h2 class="text-lg font-bold">Últimas ventas de esta jornada</h2>
+
+            @if ($sales->isEmpty())
+                <p class="mt-2 text-sm text-neutral-500">Todavía no hay ventas.</p>
+            @else
+                <ul class="mt-3 divide-y divide-neutral-100 text-sm">
+                    @foreach ($sales as $sale)
+                        <li>
+                            <a href="{{ route('tpv.sale.ticket', $sale->order_number) }}" class="flex items-center justify-between gap-4 py-2 hover:bg-neutral-50">
+                                <span>
+                                    <span class="font-medium">{{ $sale->order_number }}</span>
+                                    <span class="text-neutral-500">· {{ $sale->placed_at->timezone('Europe/Madrid')->format('H:i') }}</span>
+                                </span>
+                                <span class="font-semibold">{{ Price::format(Price::toUnits((string) $sale->total_gross, 2)) }}</span>
+                            </a>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
         </div>
 
         {{-- Movimientos de efectivo --}}
