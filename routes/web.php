@@ -13,6 +13,8 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\StripeWebhookController;
 use App\Http\Controllers\TpvCashController;
 use App\Http\Controllers\TpvController;
+use App\Http\Controllers\TpvOrderController;
+use App\Http\Controllers\TpvSalesController;
 use App\Http\Middleware\EnsureTpvDevice;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
@@ -33,11 +35,19 @@ Route::prefix('tpv')->group(function () {
     Route::middleware(EnsureTpvDevice::class)->group(function () {
         Route::get('/', [TpvController::class, 'home'])->name('tpv');
 
-        // Venta de mostrador y ticket
+        // Venta de mostrador, ticket y listado de ventas
         Route::get('/venta', [TpvController::class, 'sale'])->name('tpv.sale');
         Route::get('/venta/{number}/ticket', [TpvController::class, 'ticket'])
             ->where('number', 'C4Y-\d{4}-\d{6}')
             ->name('tpv.sale.ticket');
+        Route::get('/ventas', [TpvSalesController::class, 'index'])->name('tpv.sales');
+
+        // Pedidos online de la tienda: cada acción pide el código y el PIN del empleado
+        Route::get('/pedidos', [TpvOrderController::class, 'index'])->name('tpv.orders');
+        Route::post('/pedidos/{number}', [TpvOrderController::class, 'update'])
+            ->middleware('throttle:20,1')
+            ->where('number', 'C4Y-\d{4}-\d{6}')
+            ->name('tpv.orders.update');
 
         // Caja: cada operación pide el código y el PIN del empleado
         Route::post('/caja/abrir', [TpvCashController::class, 'open'])

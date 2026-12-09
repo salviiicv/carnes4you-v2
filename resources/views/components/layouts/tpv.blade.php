@@ -20,6 +20,34 @@
                 </span>
             @endif
         </div>
+
+        @if ($terminal)
+            @php
+                // Pedidos online pagados que todavía no se han empezado a preparar
+                $newOrders = \App\Models\Order::where('store_id', $terminal->store_id)
+                    ->where('channel', 'online')
+                    ->where('fulfillment_status', 'received')
+                    ->count();
+
+                $link = fn (string $route) => request()->routeIs($route)
+                    ? 'border-b-2 border-red-500 text-white'
+                    : 'border-b-2 border-transparent text-neutral-400 hover:text-white';
+            @endphp
+
+            <nav class="border-t border-neutral-800">
+                <div class="mx-auto flex max-w-7xl gap-6 px-4 text-sm font-medium">
+                    <a href="{{ route('tpv') }}" class="py-3 {{ $link('tpv') }}">Inicio</a>
+                    <a href="{{ route('tpv.sale') }}" class="py-3 {{ $link('tpv.sale') }}">Nueva venta</a>
+                    <a href="{{ route('tpv.orders') }}" class="py-3 {{ $link('tpv.orders') }}">
+                        Pedidos online
+                        @if ($newOrders > 0)
+                            <span class="ml-1 rounded-full bg-amber-500 px-2 py-0.5 text-xs font-bold text-neutral-900">{{ $newOrders }}</span>
+                        @endif
+                    </a>
+                    <a href="{{ route('tpv.sales') }}" class="py-3 {{ $link('tpv.sales') }}">Ventas</a>
+                </div>
+            </nav>
+        @endif
     </header>
 
     <main class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 print:max-w-none print:p-0">
