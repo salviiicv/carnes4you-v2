@@ -1,0 +1,84 @@
+name: carnes4you
+
+services:
+  # ---------------------------------------------------------------- aplicación web
+  app:
+    build:
+      context: .
+      target: production
+    image: carnes4you-app:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Al arrancar: migraciones, enlace de storage y cachés de configuración, rutas y vistas
+      AUTORUN_ENABLED: "true"
+      AUTORUN_LARAVEL_MIGRATION: "true"
+      AUTORUN_LARAVEL_STORAGE_LINK: "true"
+      # Subida de imágenes de producto
+      PHP_UPLOAD_MAX_FILE_SIZE: "10M"
+      PHP_POST_MAX_SIZE: "12M"
+    ports:
+      # El túnel de Cloudflare apunta a http://192.168.0.18:3105
+      - "3105:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # Imágenes subidas desde el panel
+      - storage_public:/var/www/html/storage/app/public
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8080/up') === false ? 1 : 0);"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # ---------------------------------------------------------------- tareas programadas
+  # Cancela los pedidos sin pagar a tiempo y marca como no recogidos los pedidos listos vencidos
+  scheduler:
+    image: carnes4you-app:latest
+    restart: unless-stopped
+    command: ["php", "artisan", "schedule:work"]
+    env_file: .env
+    environment:
+      AUTORUN_ENABLED: "false"
+    depends_on:
+      app:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # ---------------------------------------------------------------- base de datos
+  # Sin puertos publicados: solo es accesible desde los otros contenedores
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      # PostgreSQL 18 guarda los datos dentro de /var/lib/postgresql (no en /data)
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  pgdata:
+  storage_public:
