@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Enums\MovementType;
 use App\Exceptions\InsufficientStockException;
+use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\StockMovement;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class StockService
 {
@@ -41,7 +43,7 @@ class StockService
 
             // El lote ya nace con su cantidad: el movimiento no vuelve a sumarla al lote
             $this->apply(
-                $storeId, $productId, MovementType::Purchase, $quantity, $userId, $batch->id, null, 'Entrada del lote ' . $batchCode, false
+                $storeId, $productId, MovementType::Purchase, $quantity, $userId, $batch->id, null, 'Entrada del lote '.$batchCode, false
             );
 
             return $batch;
@@ -65,6 +67,52 @@ class StockService
             return $this->apply(
                 $storeId, $productId, $type, $quantity, $userId, $batchId, $orderItemId, $reason, true
             );
+        });
+    }
+
+    public function setLowStockThreshold(
+        int $storeId,
+        int $productId,
+        ?string $threshold,
+    ): void {
+        DB::transaction(function () use ($storeId, $productId, $threshold) {
+            $product = Product::withTrashed()->findOrFail($productId);
+
+            if ($threshold !== null) {
+                if (! preg_match('/^\d{1,7}(?:\.\d{1,3})?$/D', $threshold)) {
+                    throw ValidationException::withMessages([
+                        'low_stock_threshold' => 'Introduce una cantidad válida con un máximo de tres decimales.',
+                    ]);
+                }
+
+                if (
+                    $product->unit_type->value === 'unit'
+                    && ! preg_match('/^\d+(?:\.0{1,3})?$/D', $threshold)
+                ) {
+                    throw ValidationException::withMessages([
+                        'low_stock_threshold' => 'Los productos vendidos por unidades requieren un umbral entero.',
+                    ]);
+                }
+            }
+
+            $stock = DB::table('product_stocks')
+                ->where('store_id', $storeId)
+                ->where('product_id', $productId)
+                ->lockForUpdate()
+                ->first();
+
+            if ($stock === null) {
+                throw ValidationException::withMessages([
+                    'low_stock_threshold' => 'El registro de existencias ya no está disponible.',
+                ]);
+            }
+
+            DB::table('product_stocks')
+                ->where('store_id', $storeId)
+                ->where('product_id', $productId)
+                ->update([
+                    'low_stock_threshold' => $threshold,
+                ]);
         });
     }
 
@@ -95,7 +143,7 @@ class StockService
         );
 
         if ($updated === 0) {
-            throw new InsufficientStockException();
+            throw new InsufficientStockException;
         }
 
         // Si el movimiento es de un lote, también se actualiza lo que le queda

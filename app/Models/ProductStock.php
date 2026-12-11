@@ -24,6 +24,15 @@ class ProductStock extends Model
         ];
     }
 
+    public function getKey(): ?string
+    {
+        if ($this->store_id === null || $this->product_id === null) {
+            return null;
+        }
+
+        return $this->store_id.':'.$this->product_id;
+    }
+
     public function store(): BelongsTo
     {
         return $this->belongsTo(Store::class);
