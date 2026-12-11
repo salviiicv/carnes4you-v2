@@ -7,6 +7,7 @@ use App\Exceptions\InsufficientStockException;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\StockMovement;
+use App\Models\Store;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -70,6 +71,108 @@ class StockService
         });
     }
 
+    public function recordManualMovement(
+        int $storeId,
+        int $productId,
+        int $batchId,
+        MovementType $type,
+        string $quantity,
+        int $userId,
+        string $reason,
+    ): StockMovement {
+        if (! in_array($type, [
+            MovementType::Waste,
+            MovementType::Adjustment,
+        ], true)) {
+            throw ValidationException::withMessages([
+                'movement_type' => 'El tipo de movimiento manual no es válido.',
+            ]);
+        }
+
+        $store = Store::query()
+            ->where('is_active', true)
+            ->find($storeId);
+
+        if (! $store) {
+            throw ValidationException::withMessages([
+                'store_id' => 'Selecciona una tienda activa.',
+            ]);
+        }
+
+        $product = Product::query()
+            ->where('is_active', true)
+            ->find($productId);
+
+        if (! $product) {
+            throw ValidationException::withMessages([
+                'product_id' => 'Selecciona un producto activo.',
+            ]);
+        }
+
+        $batch = ProductBatch::query()
+            ->where('store_id', $storeId)
+            ->where('product_id', $productId)
+            ->find($batchId);
+
+        if (! $batch) {
+            throw ValidationException::withMessages([
+                'batch_id' => 'El lote no pertenece a la tienda y al producto seleccionados.',
+            ]);
+        }
+
+        if (
+            ! preg_match('/^-?\d{1,7}(?:\.\d{1,3})?$/D', $quantity)
+            || (float) $quantity === 0.0
+        ) {
+            throw ValidationException::withMessages([
+                'quantity' => 'Introduce una cantidad distinta de cero y con un máximo de tres decimales.',
+            ]);
+        }
+
+        if (
+            $product->unit_type->value === 'unit'
+            && ! preg_match('/^-?\d+(?:\.0{1,3})?$/D', $quantity)
+        ) {
+            throw ValidationException::withMessages([
+                'quantity' => 'Los productos vendidos por unidades requieren cantidades enteras.',
+            ]);
+        }
+
+        if (
+            $type === MovementType::Waste
+            && (float) $quantity > 0
+        ) {
+            throw ValidationException::withMessages([
+                'quantity' => 'Una merma debe reducir las existencias.',
+            ]);
+        }
+
+        $reason = trim($reason);
+
+        if ($reason === '' || mb_strlen($reason) > 255) {
+            throw ValidationException::withMessages([
+                'reason' => 'Introduce un motivo de entre 1 y 255 caracteres.',
+            ]);
+        }
+
+        try {
+            return $this->record(
+                storeId: $storeId,
+                productId: $productId,
+                type: $type,
+                quantity: $quantity,
+                userId: $userId,
+                batchId: $batchId,
+                orderItemId: null,
+                reason: $reason,
+            );
+        } catch (InsufficientStockException $e) {
+            throw ValidationException::withMessages([
+                'quantity' => $e->getMessage(),
+            ]);
+        }
+    }
+    
     public function setLowStockThreshold(
         int $storeId,
         int $productId,
