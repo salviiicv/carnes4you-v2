@@ -81,7 +81,7 @@ class ProductBatchResource extends Resource
                 TextInput::make('batch_code')
                     ->label('Código de lote')
                     ->required()
-                    ->maxLength(100)
+                    ->maxLength(50)
                     ->unique(
                         modifyRuleUsing: fn (Unique $rule, Get $get) => $rule
                             ->where('store_id', $get('store_id'))
@@ -127,6 +127,7 @@ class ProductBatchResource extends Resource
                     ->label('Coste unitario sin IVA')
                     ->numeric()
                     ->minValue(0)
+                    ->maxValue(999999.9999)
                     ->step(0.0001)
                     ->rules(['decimal:0,4'])
                     ->prefix('€')
