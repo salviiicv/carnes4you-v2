@@ -10,6 +10,8 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      # Laravel gestiona los proxies de confianza
+      TRUSTED_PROXY: "off"
       # Al arrancar: migraciones, enlace de storage y cachés de configuración, rutas y vistas
       AUTORUN_ENABLED: "true"
       AUTORUN_LARAVEL_MIGRATION: "true"
@@ -50,6 +52,8 @@ services:
     depends_on:
       app:
         condition: service_healthy
+    healthcheck:
+      disable: true
     logging:
       driver: json-file
       options:
