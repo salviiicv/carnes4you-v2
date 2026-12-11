@@ -7,8 +7,11 @@ use App\Exceptions\InsufficientStockException;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\StockMovement;
+use App\Models\StockReservation;
 use App\Models\Store;
 use App\Support\Price;
+use App\Enums\StockReservationStatus;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -72,6 +75,405 @@ class StockService
         });
     }
 
+    public function reserveForOrderItem(
+        int $storeId,
+        int $productId,
+        string $quantity,
+        int $orderItemId,
+    ): array {
+        if (! preg_match('/^\d{1,7}(?:\.\d{1,3})?$/D', $quantity)) {
+            throw ValidationException::withMessages([
+                'lines' => 'La cantidad que se desea reservar no es válida.',
+            ]);
+        }
+
+        $requiredUnits = Price::toUnits($quantity, 3);
+
+        if ($requiredUnits <= 0) {
+            throw ValidationException::withMessages([
+                'lines' => 'La cantidad reservada debe ser positiva.',
+            ]);
+        }
+
+        return DB::transaction(function () use (
+            $storeId,
+            $productId,
+            $requiredUnits,
+            $orderItemId,
+        ) {
+            $product = Product::findOrFail($productId);
+
+            if (
+                $product->unit_type->value === 'unit'
+                && $requiredUnits % 1000 !== 0
+            ) {
+                throw ValidationException::withMessages([
+                    'lines' => 'Los productos vendidos por unidades requieren cantidades enteras.',
+                ]);
+            }
+
+            $stock = DB::table('product_stocks')
+                ->where('store_id', $storeId)
+                ->where('product_id', $productId)
+                ->lockForUpdate()
+                ->first();
+
+            $error = 'No hay existencias disponibles suficientes de «'
+                .$product->name.'» en esta tienda.';
+
+            if (
+                $stock === null
+                || Price::toUnits((string) $stock->quantity, 3) < $requiredUnits
+            ) {
+                throw ValidationException::withMessages([
+                    'lines' => $error,
+                ]);
+            }
+
+            $orderItem = DB::table('order_items')
+                ->join('orders', 'orders.id', '=', 'order_items.order_id')
+                ->where('order_items.id', $orderItemId)
+                ->where('order_items.product_id', $productId)
+                ->where('orders.store_id', $storeId)
+                ->where('orders.channel', 'online')
+                ->select('order_items.quantity')
+                ->first();
+
+            if (
+                $orderItem === null
+                || Price::toUnits((string) $orderItem->quantity, 3) !== $requiredUnits
+            ) {
+                throw ValidationException::withMessages([
+                    'lines' => 'La línea de pedido no corresponde a la reserva de stock.',
+                ]);
+            }
+
+            $alreadyReserved = StockReservation::query()
+                ->where('order_item_id', $orderItemId)
+                ->exists();
+
+            if ($alreadyReserved) {
+                throw ValidationException::withMessages([
+                    'lines' => 'Esta línea de pedido ya tiene reservas de stock.',
+                ]);
+            }
+
+            $alreadyConsumed = StockMovement::query()
+                ->where('order_item_id', $orderItemId)
+                ->where('movement_type', MovementType::Sale->value)
+                ->exists();
+
+            if ($alreadyConsumed) {
+                throw ValidationException::withMessages([
+                    'lines' => 'Las existencias de esta línea ya se han descontado.',
+                ]);
+            }
+
+            $batches = $this->lockAvailableBatches(
+                $storeId,
+                $productId
+            );
+
+            $availableByBatch = [];
+
+            foreach ($batches as $batch) {
+                $availableByBatch[$batch->id] =
+                    $this->availableUnitsForBatch($batch);
+            }
+
+            if (array_sum($availableByBatch) < $requiredUnits) {
+                throw ValidationException::withMessages([
+                    'lines' => $error,
+                ]);
+            }
+
+            $remainingUnits = $requiredUnits;
+            $reservations = [];
+
+            foreach ($batches as $batch) {
+                if ($remainingUnits === 0) {
+                    break;
+                }
+
+                $batchUnits = $availableByBatch[$batch->id];
+
+                if ($batchUnits <= 0) {
+                    continue;
+                }
+
+                $reservedUnits = min(
+                    $remainingUnits,
+                    $batchUnits
+                );
+
+                $reservedQuantity = sprintf(
+                    '%d.%03d',
+                    intdiv($reservedUnits, 1000),
+                    $reservedUnits % 1000
+                );
+
+                $reservations[] = StockReservation::create([
+                    'order_item_id' => $orderItemId,
+                    'store_id' => $storeId,
+                    'product_id' => $productId,
+                    'batch_id' => $batch->id,
+                    'quantity' => $reservedQuantity,
+                    'status' => StockReservationStatus::Active,
+                ]);
+
+                $remainingUnits -= $reservedUnits;
+            }
+
+            return $reservations;
+        });
+    }
+    
+    public function releaseForOrderItem(int $orderItemId): int
+    {
+        return DB::transaction(function () use ($orderItemId): int {
+            $orderItem = DB::table('order_items')
+                ->join('orders', 'orders.id', '=', 'order_items.order_id')
+                ->where('order_items.id', $orderItemId)
+                ->where('orders.channel', 'online')
+                ->select(
+                    'order_items.product_id',
+                    'orders.store_id'
+                )
+                ->first();
+
+            if ($orderItem === null) {
+                throw ValidationException::withMessages([
+                    'lines' => 'La línea de pedido online no es válida.',
+                ]);
+            }
+
+            DB::table('product_stocks')
+                ->where('store_id', $orderItem->store_id)
+                ->where('product_id', $orderItem->product_id)
+                ->lockForUpdate()
+                ->first();
+
+            $reservations = StockReservation::query()
+                ->where('order_item_id', $orderItemId)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($reservations->contains(
+                fn (StockReservation $reservation): bool =>
+                    $reservation->status === StockReservationStatus::Consumed
+            )) {
+                throw ValidationException::withMessages([
+                    'lines' => 'No se pueden liberar reservas ya consumidas.',
+                ]);
+            }
+
+            $releasedCount = 0;
+            $releasedAt = now();
+
+            foreach ($reservations as $reservation) {
+                if ($reservation->status !== StockReservationStatus::Active) {
+                    continue;
+                }
+
+                $reservation->forceFill([
+                    'status' => StockReservationStatus::Released,
+                    'released_at' => $releasedAt,
+                ])->save();
+
+                $releasedCount++;
+            }
+
+            return $releasedCount;
+        });
+    }
+
+    public function consumeForOrderItem(
+        int $orderItemId,
+        int $userId,
+    ): array {
+        try {
+            return DB::transaction(function () use (
+                $orderItemId,
+                $userId,
+            ): array {
+                $orderItem = DB::table('order_items')
+                    ->join('orders', 'orders.id', '=', 'order_items.order_id')
+                    ->where('order_items.id', $orderItemId)
+                    ->where('orders.channel', 'online')
+                    ->select(
+                        'order_items.product_id',
+                        'order_items.quantity',
+                        'orders.store_id'
+                    )
+                    ->first();
+
+                if ($orderItem === null) {
+                    throw ValidationException::withMessages([
+                        'lines' => 'La línea de pedido online no es válida.',
+                    ]);
+                }
+
+                $storeId = (int) $orderItem->store_id;
+                $productId = (int) $orderItem->product_id;
+
+                $stock = DB::table('product_stocks')
+                    ->where('store_id', $storeId)
+                    ->where('product_id', $productId)
+                    ->lockForUpdate()
+                    ->first();
+
+                $reservations = StockReservation::query()
+                    ->where('order_item_id', $orderItemId)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($reservations->isEmpty()) {
+                    throw ValidationException::withMessages([
+                        'lines' => 'Esta línea de pedido no tiene reservas de stock.',
+                    ]);
+                }
+
+                // Verify that reservations match the order item.
+                $reservedUnits = 0;
+
+                foreach ($reservations as $reservation) {
+                    if (
+                        (int) $reservation->store_id !== $storeId
+                        || (int) $reservation->product_id !== $productId
+                    ) {
+                        throw ValidationException::withMessages([
+                            'lines' => 'Las reservas no corresponden a la línea de pedido.',
+                        ]);
+                    }
+
+                    $reservedUnits += Price::toUnits(
+                        (string) $reservation->quantity,
+                        3
+                    );
+                }
+
+                $requiredUnits = Price::toUnits(
+                    (string) $orderItem->quantity,
+                    3
+                );
+
+                if ($reservedUnits !== $requiredUnits) {
+                    throw ValidationException::withMessages([
+                        'lines' => 'La cantidad reservada no coincide con la cantidad del pedido.',
+                    ]);
+                }
+
+                // Allow repeated calls without consuming stock twice.
+                if ($reservations->every(
+                    fn (StockReservation $reservation): bool =>
+                        $reservation->status === StockReservationStatus::Consumed
+                )) {
+                    return [];
+                }
+
+                if (! $reservations->every(
+                    fn (StockReservation $reservation): bool =>
+                        $reservation->status === StockReservationStatus::Active
+                )) {
+                    throw ValidationException::withMessages([
+                        'lines' => 'No se pueden consumir reservas que no estén activas.',
+                    ]);
+                }
+
+                $alreadyConsumed = StockMovement::query()
+                    ->where('order_item_id', $orderItemId)
+                    ->where('movement_type', MovementType::Sale->value)
+                    ->exists();
+
+                if ($alreadyConsumed) {
+                    throw ValidationException::withMessages([
+                        'lines' => 'Las existencias de esta línea ya se han descontado.',
+                    ]);
+                }
+
+                if (
+                    $stock === null
+                    || Price::toUnits((string) $stock->quantity, 3) < $requiredUnits
+                ) {
+                    throw ValidationException::withMessages([
+                        'lines' => 'No hay existencias físicas suficientes para consumir las reservas.',
+                    ]);
+                }
+
+                // Lock the original reserved batches.
+                $batches = DB::table('product_batches')
+                    ->where('store_id', $storeId)
+                    ->where('product_id', $productId)
+                    ->whereIn('id', $reservations->pluck('batch_id'))
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+
+                $today = now('Europe/Madrid')->toDateString();
+
+                foreach ($reservations as $reservation) {
+                    $batch = $batches->get($reservation->batch_id);
+
+                    if ($batch === null) {
+                        throw ValidationException::withMessages([
+                            'lines' => 'El lote reservado no está disponible.',
+                        ]);
+                    }
+
+                    if (
+                        $batch->expires_at !== null
+                        && $batch->expires_at < $today
+                    ) {
+                        throw ValidationException::withMessages([
+                            'lines' => 'No se puede entregar mercancía de un lote reservado caducado.',
+                        ]);
+                    }
+
+                    if (
+                        Price::toUnits((string) $batch->quantity_remaining, 3)
+                        < $this->reservedUnitsForBatch((int) $batch->id)
+                    ) {
+                        throw ValidationException::withMessages([
+                            'lines' => 'El lote no dispone de existencias suficientes para sus reservas.',
+                        ]);
+                    }
+                }
+
+                $movements = [];
+                $consumedAt = now();
+
+                foreach ($reservations as $reservation) {
+                    // Consume the reservation before applying its stock movement.
+                    $reservation->forceFill([
+                        'status' => StockReservationStatus::Consumed,
+                        'consumed_at' => $consumedAt,
+                    ])->save();
+
+                    $movements[] = $this->apply(
+                        storeId: $storeId,
+                        productId: $productId,
+                        type: MovementType::Sale,
+                        quantity: '-'.(string) $reservation->quantity,
+                        userId: $userId,
+                        batchId: (int) $reservation->batch_id,
+                        orderItemId: $orderItemId,
+                        reason: 'Salida de mercancía por entrega de pedido online',
+                        adjustBatch: true,
+                    );
+                }
+
+                return $movements;
+            });
+        } catch (InsufficientStockException $e) {
+            throw ValidationException::withMessages([
+                'lines' => $e->getMessage(),
+            ]);
+        }
+    }
+    
     public function consumeForSale(
         int $storeId,
         int $productId,
@@ -160,30 +562,19 @@ class StockService
                 ]);
             }
 
-            $today = now('Europe/Madrid')->toDateString();
-
-            // FEFO: earliest expiration first, undated batches last.
-            $batches = ProductBatch::query()
-                ->where('store_id', $storeId)
-                ->where('product_id', $productId)
-                ->where('quantity_remaining', '>', 0)
-                ->where(function ($query) use ($today) {
-                    $query
-                        ->whereNull('expires_at')
-                        ->orWhere('expires_at', '>=', $today);
-                })
-                ->orderByRaw('expires_at ASC NULLS LAST')
-                ->orderBy('received_at')
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get();
-
-            $availableUnits = $batches->sum(
-                fn (ProductBatch $batch): int => Price::toUnits(
-                    (string) $batch->quantity_remaining,
-                    3
-                )
+            $batches = $this->lockAvailableBatches(
+                $storeId,
+                $productId
             );
+
+            $availableByBatch = [];
+
+            foreach ($batches as $batch) {
+                $availableByBatch[$batch->id] =
+                    $this->availableUnitsForBatch($batch);
+            }
+
+            $availableUnits = array_sum($availableByBatch);
 
             if ($availableUnits < $requiredUnits) {
                 throw ValidationException::withMessages([
@@ -199,10 +590,11 @@ class StockService
                     break;
                 }
 
-                $batchUnits = Price::toUnits(
-                    (string) $batch->quantity_remaining,
-                    3
-                );
+                $batchUnits = $availableByBatch[$batch->id];
+
+                if ($batchUnits <= 0) {
+                    continue;
+                }
 
                 $consumedUnits = min($remainingUnits, $batchUnits);
 
@@ -379,6 +771,51 @@ class StockService
         });
     }
 
+    private function reservedUnitsForBatch(int $batchId): int
+    {
+        $quantity = StockReservation::query()
+            ->where('batch_id', $batchId)
+            ->where('status', StockReservationStatus::Active->value)
+            ->sum('quantity');
+
+        return Price::toUnits((string) $quantity, 3);
+    }
+
+    private function availableUnitsForBatch(ProductBatch $batch): int
+    {
+        $physicalUnits = Price::toUnits(
+            (string) $batch->quantity_remaining,
+            3
+        );
+
+        return max(
+            0,
+            $physicalUnits - $this->reservedUnitsForBatch($batch->id)
+        );
+    }
+
+    private function lockAvailableBatches(
+        int $storeId,
+        int $productId,
+    ): Collection {
+        $today = now('Europe/Madrid')->toDateString();
+
+        return ProductBatch::query()
+            ->where('store_id', $storeId)
+            ->where('product_id', $productId)
+            ->where('quantity_remaining', '>', 0)
+            ->where(function ($query) use ($today) {
+                $query
+                    ->whereNull('expires_at')
+                    ->orWhere('expires_at', '>=', $today);
+            })
+            ->orderByRaw('expires_at ASC NULLS LAST')
+            ->orderBy('received_at')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+    }
+    
     // Debe ejecutarse siempre dentro de una transacción, si algo falla, el movimiento y los cambios de stock se deshacen juntos
     private function apply(
         int $storeId,
@@ -407,6 +844,47 @@ class StockService
 
         if ($updated === 0) {
             throw new InsufficientStockException;
+        }
+
+        if ((float) $quantity < 0) {
+            $reservedQuantity = StockReservation::query()
+                ->where('store_id', $storeId)
+                ->where('product_id', $productId)
+                ->where('status', StockReservationStatus::Active->value)
+                ->sum('quantity');
+
+            $stockQuantity = DB::table('product_stocks')
+                ->where('store_id', $storeId)
+                ->where('product_id', $productId)
+                ->value('quantity');
+
+            if (
+                Price::toUnits((string) $stockQuantity, 3)
+                < Price::toUnits((string) $reservedQuantity, 3)
+            ) {
+                throw new InsufficientStockException(
+                    'El movimiento compromete existencias reservadas para pedidos online.'
+                );
+            }
+
+            if ($adjustBatch && $batchId !== null) {
+                $batch = ProductBatch::query()
+                    ->where('store_id', $storeId)
+                    ->where('product_id', $productId)
+                    ->lockForUpdate()
+                    ->findOrFail($batchId);
+
+                $remainingUnits = Price::toUnits(
+                    (string) $batch->quantity_remaining,
+                    3
+                ) - Price::toUnits(ltrim($quantity, '-'), 3);
+
+                if ($remainingUnits < $this->reservedUnitsForBatch($batchId)) {
+                    throw new InsufficientStockException(
+                        'El movimiento compromete existencias reservadas de este lote.'
+                    );
+                }
+            }
         }
 
         // Si el movimiento es de un lote, también se actualiza lo que le queda
