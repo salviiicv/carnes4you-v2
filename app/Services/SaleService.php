@@ -24,6 +24,7 @@ class SaleService
         private CashRegisterService $cash,
         private PricingService $pricing,
         private DiscountService $discounts,
+        private StockService $stock,
     ) {
     }
 
@@ -115,12 +116,14 @@ class SaleService
             ])->save();
 
             // Líneas: copia de producto, precio, IVA y coste en el momento de la venta
+            $orderItems = [];
+            
             foreach ($quote['lines'] as $line) {
                 $item = $line['item'];
                 $product = $line['product'];
                 $preparation = $line['preparation'];
 
-                $order->items()->create([
+                $orderItems[] = $order->items()->create([
                     'product_id' => $product->id,
                     'product_name' => $product->name,
                     'sku' => $product->sku,
@@ -138,6 +141,22 @@ class SaleService
                     'total_vat' => Price::centsToDecimal($line['totals']['vat']),
                     'total_gross' => Price::centsToDecimal($line['totals']['gross']),
                 ]);
+            }
+
+            usort(
+                $orderItems,
+                fn ($a, $b) => ($a->product_id <=> $b->product_id)
+                    ?: ($a->id <=> $b->id),
+            );
+
+            foreach ($orderItems as $orderItem) {
+                $this->stock->consumeForSale(
+                    storeId: $terminal->store_id,
+                    productId: $orderItem->product_id,
+                    quantity: (string) $orderItem->quantity,
+                    userId: $employee->id,
+                    orderItemId: $orderItem->id,
+                );
             }
 
             // El cobro, ligado a la caja de la jornada

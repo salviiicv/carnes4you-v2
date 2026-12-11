@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\StockMovement;
 use App\Models\Store;
+use App\Support\Price;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -71,6 +72,165 @@ class StockService
         });
     }
 
+    public function consumeForSale(
+        int $storeId,
+        int $productId,
+        string $quantity,
+        int $userId,
+        int $orderItemId,
+    ): array {
+        if (! preg_match('/^\d{1,7}(?:\.\d{1,3})?$/D', $quantity)) {
+            throw ValidationException::withMessages([
+                'lines' => 'La cantidad de venta no es válida.',
+            ]);
+        }
+
+        $requiredUnits = Price::toUnits($quantity, 3);
+
+        if ($requiredUnits <= 0) {
+            throw ValidationException::withMessages([
+                'lines' => 'La cantidad de venta debe ser positiva.',
+            ]);
+        }
+
+        return DB::transaction(function () use (
+            $storeId,
+            $productId,
+            $requiredUnits,
+            $userId,
+            $orderItemId
+        ) {
+            $product = Product::findOrFail($productId);
+
+            if (
+                $product->unit_type->value === 'unit'
+                && $requiredUnits % 1000 !== 0
+            ) {
+                throw ValidationException::withMessages([
+                    'lines' => 'Los productos vendidos por unidades requieren cantidades enteras.',
+                ]);
+            }
+
+            // Lock stock before locking batches.
+            $stock = DB::table('product_stocks')
+                ->where('store_id', $storeId)
+                ->where('product_id', $productId)
+                ->lockForUpdate()
+                ->first();
+
+            $error = 'No hay existencias aptas suficientes de «'
+                .$product->name.'» en esta tienda.';
+
+            if (
+                $stock === null
+                || Price::toUnits((string) $stock->quantity, 3) < $requiredUnits
+            ) {
+                throw ValidationException::withMessages([
+                    'lines' => $error,
+                ]);
+            }
+
+            // Verify that the order item belongs to this store and product.
+            $orderItem = DB::table('order_items')
+                ->join('orders', 'orders.id', '=', 'order_items.order_id')
+                ->where('order_items.id', $orderItemId)
+                ->where('order_items.product_id', $productId)
+                ->where('orders.store_id', $storeId)
+                ->select('order_items.quantity')
+                ->first();
+
+            if (
+                $orderItem === null
+                || Price::toUnits((string) $orderItem->quantity, 3) !== $requiredUnits
+            ) {
+                throw ValidationException::withMessages([
+                    'lines' => 'La línea de pedido no corresponde al movimiento de stock.',
+                ]);
+            }
+
+            // Prevent consuming the same order item twice.
+            $alreadyConsumed = StockMovement::query()
+                ->where('order_item_id', $orderItemId)
+                ->where('movement_type', MovementType::Sale->value)
+                ->exists();
+
+            if ($alreadyConsumed) {
+                throw ValidationException::withMessages([
+                    'lines' => 'Las existencias de esta línea ya se han descontado.',
+                ]);
+            }
+
+            $today = now('Europe/Madrid')->toDateString();
+
+            // FEFO: earliest expiration first, undated batches last.
+            $batches = ProductBatch::query()
+                ->where('store_id', $storeId)
+                ->where('product_id', $productId)
+                ->where('quantity_remaining', '>', 0)
+                ->where(function ($query) use ($today) {
+                    $query
+                        ->whereNull('expires_at')
+                        ->orWhere('expires_at', '>=', $today);
+                })
+                ->orderByRaw('expires_at ASC NULLS LAST')
+                ->orderBy('received_at')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $availableUnits = $batches->sum(
+                fn (ProductBatch $batch): int => Price::toUnits(
+                    (string) $batch->quantity_remaining,
+                    3
+                )
+            );
+
+            if ($availableUnits < $requiredUnits) {
+                throw ValidationException::withMessages([
+                    'lines' => $error,
+                ]);
+            }
+
+            $remainingUnits = $requiredUnits;
+            $movements = [];
+
+            foreach ($batches as $batch) {
+                if ($remainingUnits === 0) {
+                    break;
+                }
+
+                $batchUnits = Price::toUnits(
+                    (string) $batch->quantity_remaining,
+                    3
+                );
+
+                $consumedUnits = min($remainingUnits, $batchUnits);
+
+                $movementQuantity = sprintf(
+                    '-%d.%03d',
+                    intdiv($consumedUnits, 1000),
+                    $consumedUnits % 1000
+                );
+
+                $movements[] = $this->apply(
+                    storeId: $storeId,
+                    productId: $productId,
+                    type: MovementType::Sale,
+                    quantity: $movementQuantity,
+                    userId: $userId,
+                    batchId: $batch->id,
+                    orderItemId: $orderItemId,
+                    reason: 'Salida de mercancía por venta',
+                    adjustBatch: true,
+                );
+
+                $remainingUnits -= $consumedUnits;
+            }
+
+            return $movements;
+        });
+    }
+    
     public function recordManualMovement(
         int $storeId,
         int $productId,
