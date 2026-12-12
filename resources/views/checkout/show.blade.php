@@ -8,6 +8,12 @@
         <div class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{{ $message }}</div>
     @enderror
 
+    @error('lines')
+        <div class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {{ $message }}
+        </div>
+    @enderror
+
     <div class="mt-6 grid gap-8 lg:grid-cols-3">
 
         <div class="space-y-6 lg:col-span-2">
@@ -87,17 +93,30 @@
                     <h2 class="font-semibold">Dónde lo recoges</h2>
 
                     @forelse ($stores as $store)
-                        <label class="mt-3 flex items-start gap-3 rounded-md border border-neutral-200 p-3 text-sm has-[:checked]:border-red-600">
+                        @php($available = $storeAvailability[$store->id] ?? false)
+
+                        <label class="mt-3 flex items-start gap-3 rounded-md border border-neutral-200 p-3 text-sm has-[:checked]:border-red-600 {{ $available ? '' : 'cursor-not-allowed bg-neutral-50' }}">
                             <input
                                 type="radio"
                                 name="store_id"
                                 value="{{ $store->id }}"
-                                @checked((string) old('store_id', $stores->count() === 1 ? $store->id : '') === (string) $store->id)
+                                @disabled(! $available)
+                                @checked($available && (string) old('store_id', count(array_filter($storeAvailability)) === 1 ? $store->id : '') === (string) $store->id)
                                 class="mt-1 text-red-700 focus:ring-red-600"
                             >
                             <span>
                                 <span class="block font-medium">{{ $store->name }}</span>
                                 <span class="block text-neutral-600">{{ $store->street }}, {{ $store->postal_code }} {{ $store->city }}</span>
+
+                                @if ($available)
+                                    <span class="mt-1 block text-xs font-medium text-green-700">
+                                        Disponible para tu pedido
+                                    </span>
+                                @else
+                                    <span class="mt-1 block text-xs font-medium text-red-700">
+                                        Existencias insuficientes para tu pedido
+                                    </span>
+                                @endif
                             </span>
                         </label>
                     @empty
@@ -158,7 +177,14 @@
                     </div>
                 </dl>
 
-                <button type="submit" form="place-order" @disabled($stores->isEmpty())
+                @if (! in_array(true, $storeAvailability, true))
+                    <p class="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">
+                        Ningún establecimiento dispone de existencias suficientes
+                        para preparar tu pedido. Modifica las cantidades del carrito.
+                    </p>
+                @endif
+
+                <button type="submit" form="place-order" @disabled(! in_array(true, $storeAvailability, true))
                         class="mt-5 w-full rounded-md bg-red-700 px-4 py-3 font-medium text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50">
                     Hacer el pedido
                 </button>

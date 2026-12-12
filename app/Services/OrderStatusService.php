@@ -26,16 +26,26 @@ class OrderStatusService
     public function __construct(
         private RefundService $refunds,
         private DiscountService $discounts,
+        private StockService $stock,
     ) {
     }
 
     // Recibido -> En preparación
     public function startPreparing(Order $order, User $by): Order
     {
-        return $this->transition($order, $by, [FulfillmentStatus::Received], FulfillmentStatus::Preparing, 'Pedido en preparación');
+        return $this->transition(
+            $order,
+            $by,
+            [FulfillmentStatus::Received],
+            FulfillmentStatus::Preparing,
+            'Pedido en preparación',
+            function (Order $locked) {
+                $this->validateOrderReservations($locked);
+            },
+        );
     }
 
-    // Recibido o En preparación -> Listo. Fija el fin de la reserva y avisa al cliente.
+    // Recibido o En preparación -> Listo
     public function markReady(Order $order, User $by): Order
     {
         $ready = $this->transition(
@@ -45,8 +55,12 @@ class OrderStatusService
             FulfillmentStatus::Ready,
             'Pedido listo para recoger',
             function (Order $locked) {
+                $this->validateOrderReservations($locked);
+
                 $locked->ready_at = now();
-                $locked->expires_at = now()->addHours(Settings::int('pickup_hold_hours', 24));
+                $locked->expires_at = now()->addHours(
+                    Settings::int('pickup_hold_hours', 24)
+                );
             },
         );
 
@@ -55,7 +69,33 @@ class OrderStatusService
         return $ready;
     }
 
+    // Validate all stock reservations before preparing an order.
+    private function validateOrderReservations(Order $order): void
+    {
+        if ($order->payment_status !== OrderPaymentStatus::Paid) {
+            throw ValidationException::withMessages([
+                'status' => 'No se puede preparar un pedido que no está pagado.',
+            ]);
+        }
+
+        $orderItems = $order->items()
+            ->orderBy('product_id')
+            ->orderBy('id')
+            ->get();
+
+        if ($orderItems->isEmpty()) {
+            throw ValidationException::withMessages([
+                'lines' => 'El pedido no contiene líneas de producto.',
+            ]);
+        }
+
+        foreach ($orderItems as $orderItem) {
+            $this->stock->validateForOrderItem($orderItem->id);
+        }
+    }
+
     // Listo -> Entregado
+// Listo -> Entregado
     public function markCompleted(Order $order, User $by): Order
     {
         return $this->transition(
@@ -64,7 +104,27 @@ class OrderStatusService
             [FulfillmentStatus::Ready],
             FulfillmentStatus::Completed,
             'Pedido entregado al cliente',
-            fn (Order $locked) => $locked->picked_up_at = now(),
+            function (Order $locked) use ($by) {
+                if ($locked->payment_status !== OrderPaymentStatus::Paid) {
+                    throw ValidationException::withMessages([
+                        'status' => 'No se puede entregar un pedido que no está pagado.',
+                    ]);
+                }
+
+                $orderItems = $locked->items()
+                    ->orderBy('product_id')
+                    ->orderBy('id')
+                    ->get();
+
+                foreach ($orderItems as $orderItem) {
+                    $this->stock->consumeForOrderItem(
+                        orderItemId: $orderItem->id,
+                        userId: $by->id,
+                    );
+                }
+
+                $locked->picked_up_at = now();
+            },
         );
     }
 
@@ -81,27 +141,35 @@ class OrderStatusService
     }
 
     // La tienda cancela un pedido ya pagado: se reembolsa, se cancela, se libera el descuento y se avisa.
+// Cancela un pedido pagado y gestiona sus reservas de stock.
     public function cancelByStore(Order $order, User $by, string $reason): Order
     {
         $this->authorize($by, $order);
 
-        $order->refresh();
-
-        $cancellable = [FulfillmentStatus::Received, FulfillmentStatus::Preparing, FulfillmentStatus::Ready];
-
-        if (! in_array($order->fulfillment_status, $cancellable, true) || $order->payment_status !== OrderPaymentStatus::Paid) {
-            throw ValidationException::withMessages([
-                'status' => 'Este pedido ya no se puede cancelar.',
-            ]);
-        }
-
-        // 1. Primero se devuelve el dinero: si Stripe falla, no se cambia nada
-        $this->refunds->refundOrder($order);
-
-        // 2. Después se cambia el pedido
         $cancelled = DB::transaction(function () use ($order, $by, $reason) {
-            $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $locked = Order::whereKey($order->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $cancellable = [
+                FulfillmentStatus::Received,
+                FulfillmentStatus::Preparing,
+                FulfillmentStatus::Ready,
+            ];
+
+            if (
+                ! in_array($locked->fulfillment_status, $cancellable, true)
+                || $locked->payment_status !== OrderPaymentStatus::Paid
+            ) {
+                throw ValidationException::withMessages([
+                    'status' => 'Este pedido ya no se puede cancelar.',
+                ]);
+            }
+
             $previous = $locked->fulfillment_status;
+
+            // Refund while the order remains locked.
+            $this->refunds->refundOrder($locked);
 
             $locked->forceFill([
                 'fulfillment_status' => FulfillmentStatus::Cancelled,
@@ -114,7 +182,7 @@ class OrderStatusService
                 'from_status' => $previous->value,
                 'to_status' => FulfillmentStatus::Cancelled->value,
                 'changed_by' => $by->id,
-                'note' => mb_substr('Cancelado por la tienda: ' . $reason, 0, 250),
+                'note' => mb_substr('Cancelado por la tienda: '.$reason, 0, 250),
             ]);
 
             $locked->statusHistories()->create([
@@ -129,10 +197,28 @@ class OrderStatusService
                 $this->discounts->releaseUse($locked->discount_id);
             }
 
+            // Release reservations only if preparation has not started.
+            if ($previous === FulfillmentStatus::Received) {
+                $orderItems = $locked->items()
+                    ->orderBy('product_id')
+                    ->orderBy('id')
+                    ->get();
+
+                foreach ($orderItems as $orderItem) {
+                    $this->stock->releaseForOrderItem($orderItem->id);
+                }
+            }
+
             return $locked;
         });
 
-        $this->send($cancelled, new OrderCancelledByStore($cancelled->load(['items', 'store']), $reason));
+        $this->send(
+            $cancelled,
+            new OrderCancelledByStore(
+                $cancelled->load(['items', 'store']),
+                $reason
+            )
+        );
 
         return $cancelled;
     }

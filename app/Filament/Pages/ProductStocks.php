@@ -45,10 +45,41 @@ class ProductStocks extends Page implements HasTable
     {
         return $table
             ->query(
-                ProductStock::query()->with([
-                    'store' => fn ($query) => $query->withTrashed(),
-                    'product' => fn ($query) => $query->withTrashed(),
-                ])
+                ProductStock::query()
+                    ->with([
+                        'store' => fn ($query) => $query->withTrashed(),
+                        'product' => fn ($query) => $query->withTrashed(),
+                    ])
+                    ->leftJoinSub(
+                        app(StockService::class)->availabilityQuery(),
+                        'availability',
+                        function ($join): void {
+                            $join
+                                ->on(
+                                    'availability.store_id',
+                                    '=',
+                                    'product_stocks.store_id'
+                                )
+                                ->on(
+                                    'availability.product_id',
+                                    '=',
+                                    'product_stocks.product_id'
+                                );
+                        }
+                    )
+                    ->select('product_stocks.*')
+                    ->selectRaw(
+                        'COALESCE(availability.reserved_quantity, 0)
+                            AS reserved_quantity'
+                    )
+                    ->selectRaw(
+                        'COALESCE(availability.expired_quantity, 0)
+                            AS expired_quantity'
+                    )
+                    ->selectRaw(
+                        'COALESCE(availability.available_quantity, 0)
+                            AS available_quantity'
+                    )
             )
             ->columns([
                 TextColumn::make('store.name')
@@ -68,7 +99,30 @@ class ProductStocks extends Page implements HasTable
                     ->toggleable(),
 
                 TextColumn::make('quantity')
-                    ->label('Existencias')
+                    ->label('Stock físico')
+                    ->formatStateUsing(
+                        fn ($state, ProductStock $record): string => $this->formatQuantity($state, $record)
+                    )
+                    ->sortable(),
+
+                TextColumn::make('reserved_quantity')
+                    ->label('Reservado')
+                    ->formatStateUsing(
+                        fn ($state, ProductStock $record): string => $this->formatQuantity($state, $record)
+                    )
+                    ->color('warning')
+                    ->sortable(),
+
+                TextColumn::make('expired_quantity')
+                    ->label('Caducado')
+                    ->formatStateUsing(
+                        fn ($state, ProductStock $record): string => $this->formatQuantity($state, $record)
+                    )
+                    ->color('danger')
+                    ->sortable(),
+
+                TextColumn::make('available_quantity')
+                    ->label('Disponible')
                     ->formatStateUsing(
                         fn ($state, ProductStock $record): string => $this->formatQuantity($state, $record)
                     )
@@ -105,6 +159,7 @@ class ProductStocks extends Page implements HasTable
             ])
             ->filters([
                 SelectFilter::make('store_id')
+                    ->attribute('product_stocks.store_id')
                     ->label('Tienda')
                     ->options(
                         fn (): array => Store::withTrashed()
@@ -115,6 +170,7 @@ class ProductStocks extends Page implements HasTable
                     ->searchable(),
 
                 SelectFilter::make('product_id')
+                    ->attribute('product_stocks.product_id')
                     ->label('Producto')
                     ->options(
                         fn (): array => Product::withTrashed()
@@ -133,29 +189,24 @@ class ProductStocks extends Page implements HasTable
                         'unconfigured' => 'Sin umbral',
                     ])
                     ->query(function (Builder $query, array $data): Builder {
+                        $available = 'COALESCE(availability.available_quantity, 0)';
+
                         return match ($data['value'] ?? null) {
-                            'empty' => $query->where('quantity', 0),
+                            'empty' => $query
+                                ->whereRaw("$available = 0"),
 
                             'low' => $query
-                                ->where('quantity', '>', 0)
+                                ->whereRaw("$available > 0")
                                 ->whereNotNull('low_stock_threshold')
-                                ->whereColumn(
-                                    'quantity',
-                                    '<=',
-                                    'low_stock_threshold'
-                                ),
+                                ->whereRaw("$available <= low_stock_threshold"),
 
                             'available' => $query
-                                ->where('quantity', '>', 0)
+                                ->whereRaw("$available > 0")
                                 ->whereNotNull('low_stock_threshold')
-                                ->whereColumn(
-                                    'quantity',
-                                    '>',
-                                    'low_stock_threshold'
-                                ),
+                                ->whereRaw("$available > low_stock_threshold"),
 
                             'unconfigured' => $query
-                                ->where('quantity', '>', 0)
+                                ->whereRaw("$available > 0")
                                 ->whereNull('low_stock_threshold'),
 
                             default => $query,
@@ -228,7 +279,7 @@ class ProductStocks extends Page implements HasTable
                     }),
             ])
             ->toolbarActions([])
-            ->defaultSort('store_id')
+            ->defaultSort('product_stocks.store_id')
             ->defaultKeySort(false)
             ->emptyStateHeading('No hay existencias registradas')
             ->emptyStateDescription(
@@ -276,7 +327,9 @@ class ProductStocks extends Page implements HasTable
 
     private function stockStatus(ProductStock $record): string
     {
-        if ((float) $record->quantity === 0.0) {
+        $available = (float) $record->available_quantity;
+
+        if ($available <= 0) {
             return 'Sin existencias';
         }
 
@@ -284,7 +337,7 @@ class ProductStocks extends Page implements HasTable
             return 'Sin umbral';
         }
 
-        if ($record->quantity <= $record->low_stock_threshold) {
+        if ($available <= (float) $record->low_stock_threshold) {
             return 'Stock bajo';
         }
 

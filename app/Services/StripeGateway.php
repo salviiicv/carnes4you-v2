@@ -57,7 +57,14 @@ class StripeGateway
     // Reembolsa un pago completo
     public function refund(string $paymentIntentId): Refund
     {
-        return $this->client()->refunds->create(['payment_intent' => $paymentIntentId]);
+        return $this->client()->refunds->create(
+            [
+                'payment_intent' => $paymentIntentId,
+            ],
+            [
+                'idempotency_key' => 'full-refund-'.$paymentIntentId,
+            ],
+        );
     }
 
     // Comprueba la firma del aviso y lo convierte en un evento.

@@ -29,7 +29,26 @@
                                 <li wire:key="result-{{ $product->id }}">
                                     <button type="button" wire:click="selectProduct({{ $product->id }})"
                                             class="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-neutral-50">
-                                        <span class="font-medium">{{ $product->name }}</span>
+                                        <div>
+                                            <span class="font-medium">{{ $product->name }}</span>
+
+                                            @if ($product->available_units >= Price::toUnits((string) $product->min_quantity, 3))
+                                                <p class="mt-1 text-xs text-green-700">
+                                                    Disponible: {{ Price::quantityLabel(
+                                                        number_format($product->available_units / 1000, 3, '.', ''),
+                                                        $product->unit_type
+                                                    ) }}
+                                                </p>
+                                            @elseif ($product->available_units > 0)
+                                                <p class="mt-1 text-xs text-amber-700">
+                                                    Stock inferior a la cantidad mínima
+                                                </p>
+                                            @else
+                                                <p class="mt-1 text-xs text-red-700">
+                                                    Sin existencias disponibles
+                                                </p>
+                                            @endif
+                                        </div>
                                         <span class="text-neutral-600">
                                             {{ Price::format(Price::grossCents($product)) }} / {{ Price::unitLabel($product) }}
                                         </span>
@@ -48,6 +67,17 @@
                         <div class="flex items-start justify-between gap-3">
                             <div>
                                 <h2 class="text-lg font-bold">{{ $selected->name }}</h2>
+                                <p class="mt-1 text-sm font-medium {{ $selectedAvailableUnits > 0 ? 'text-green-700' : 'text-red-700' }}">
+                                    @if ($selectedAvailableUnits > 0)
+                                        Disponible para añadir:
+                                        {{ Price::quantityLabel(
+                                            number_format($selectedAvailableUnits / 1000, 3, '.', ''),
+                                            $selected->unit_type
+                                        ) }}
+                                    @else
+                                        Sin existencias disponibles
+                                    @endif
+                                </p>
                                 <p class="text-sm text-neutral-600">
                                     {{ Price::format(Price::grossCents($selected)) }} / {{ Price::unitLabel($selected) }} · IVA incluido
                                 </p>
@@ -100,7 +130,8 @@
                         </div>
 
                         <button type="button" wire:click="addLine"
-                                class="mt-4 rounded-md bg-red-700 px-6 py-3 text-lg font-medium text-white hover:bg-red-800">
+                                @disabled($selectedAvailableUnits < Price::toUnits((string) $selected->min_quantity, 3))
+                                class="mt-4 rounded-md bg-red-700 px-6 py-3 text-lg font-medium text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-40">
                             Añadir a la venta
                         </button>
                     </div>

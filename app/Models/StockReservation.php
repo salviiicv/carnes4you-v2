@@ -17,6 +17,9 @@ class StockReservation extends Model
         'status',
         'consumed_at',
         'released_at',
+        'resolution_type',
+        'resolved_by',
+        'resolution_reason',
     ];
 
     protected $attributes = [
@@ -51,5 +54,10 @@ class StockReservation extends Model
     public function batch(): BelongsTo
     {
         return $this->belongsTo(ProductBatch::class, 'batch_id');
+    }
+
+    public function resolvedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'resolved_by');
     }
 }

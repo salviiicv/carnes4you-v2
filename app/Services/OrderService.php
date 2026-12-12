@@ -26,6 +26,7 @@ class OrderService
         private PricingService $pricing,
         private DiscountService $discounts,
         private PaymentService $payments,
+        private StockService $stock,
     ) {
     }
 
@@ -104,12 +105,14 @@ class OrderService
             ]);
 
             // Líneas: copia de producto, precio, IVA y coste en el momento de comprar
+            $orderItems = [];
+
             foreach ($quote['lines'] as $line) {
                 $item = $line['item'];
                 $product = $line['product'];
                 $preparation = $line['preparation'];
 
-                $order->items()->create([
+                $orderItems[] = $order->items()->create([
                     'product_id' => $product->id,
                     'product_name' => $product->name,
                     'sku' => $product->sku,
@@ -127,6 +130,22 @@ class OrderService
                     'total_vat' => Price::centsToDecimal($line['totals']['vat']),
                     'total_gross' => Price::centsToDecimal($line['totals']['gross']),
                 ]);
+            }
+
+            usort(
+                $orderItems,
+                fn ($a, $b) =>
+                    ($a->product_id <=> $b->product_id)
+                    ?: ($a->id <=> $b->id)
+            );
+
+            foreach ($orderItems as $orderItem) {
+                $this->stock->reserveForOrderItem(
+                    storeId: $store->id,
+                    productId: $orderItem->product_id,
+                    quantity: (string) $orderItem->quantity,
+                    orderItemId: $orderItem->id,
+                );
             }
 
             // Rastro de estados
@@ -182,6 +201,15 @@ class OrderService
 
             if ($locked->discount_id !== null) {
                 $this->discounts->releaseUse($locked->discount_id);
+            }
+
+            $orderItems = $locked->items()
+                ->orderBy('product_id')
+                ->orderBy('id')
+                ->get();
+
+            foreach ($orderItems as $orderItem) {
+                $this->stock->releaseForOrderItem($orderItem->id);
             }
 
             return true;

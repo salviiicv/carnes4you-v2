@@ -7,6 +7,8 @@ use App\Services\CartService;
 use App\Services\DiscountService;
 use App\Services\OrderService;
 use App\Services\PricingService;
+use App\Services\StockService;
+use App\Support\Price;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -54,11 +56,45 @@ class CheckoutController extends Controller
             }
         }
 
+        $stores = Store::where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        $requiredUnits = [];
+
+        foreach ($summary['lines'] as $line) {
+            $productId = $line['product']->id;
+
+            $requiredUnits[$productId] = ($requiredUnits[$productId] ?? 0)
+                + Price::toUnits((string) $line['item']->quantity, 3);
+        }
+
+        $stock = app(StockService::class);
+        $storeAvailability = [];
+
+        foreach ($stores as $store) {
+            $storeAvailability[$store->id] = true;
+
+            foreach ($requiredUnits as $productId => $required) {
+                $available = Price::toUnits(
+                    $stock->availableQuantity($store->id, $productId),
+                    3,
+                );
+
+                if ($available < $required) {
+                    $storeAvailability[$store->id] = false;
+
+                    break;
+                }
+            }
+        }
+
         return view('checkout.show', [
             'quote' => $this->pricing->quote($summary['lines'], $discount),
             'discount' => $discount,
             'discountError' => $discountError,
-            'stores' => Store::where('is_active', true)->orderBy('name')->get(),
+            'stores' => $stores,
+            'storeAvailability' => $storeAvailability,
         ]);
     }
 

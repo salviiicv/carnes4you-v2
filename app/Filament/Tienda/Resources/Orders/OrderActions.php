@@ -3,11 +3,17 @@
 namespace App\Filament\Tienda\Resources\Orders;
 
 use App\Enums\FulfillmentStatus;
+use App\Enums\StockReservationStatus;
 use App\Enums\OrderPaymentStatus;
+use App\Enums\UnitType;
 use App\Models\Order;
+use App\Models\StockReservation;
 use App\Services\OrderStatusService;
+use App\Services\StockService;
+use App\Support\Price;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
@@ -23,6 +29,7 @@ class OrderActions
             self::markReady(),
             self::markCompleted(),
             self::cancel(),
+            self::resolveReservation(),
         ];
     }
 
@@ -94,6 +101,121 @@ class OrderActions
                 fn (OrderStatusService $service) => $service->cancelByStore($record, auth()->user(), $data['reason']),
                 'Pedido cancelado y reembolsado',
             ));
+    }
+
+    public static function resolveReservation(): Action
+    {
+        return Action::make('resolveReservation')
+            ->label('Resolver mercancía reservada')
+            ->icon(Heroicon::OutlinedArchiveBox)
+            ->color('warning')
+            ->visible(fn (Order $record): bool =>
+                in_array($record->fulfillment_status, [
+                    FulfillmentStatus::Cancelled,
+                    FulfillmentStatus::NotPickedUp,
+                ], true)
+                && StockReservation::query()
+                    ->whereIn('order_item_id', $record->items()->select('id'))
+                    ->where('status', StockReservationStatus::Active->value)
+                    ->exists()
+            )
+            ->modalHeading('Resolver mercancía reservada')
+            ->modalDescription(
+                'Comprueba el estado de la mercancía antes de decidir '
+                .'si puede volver a venderse o debe desecharse. '
+                .'Esta operación no modifica el pago del pedido.'
+            )
+            ->modalSubmitActionLabel('Confirmar resolución')
+            ->schema([
+                Select::make('reservation_id')
+                    ->label('Mercancía reservada')
+                    ->options(function (Order $record): array {
+                        return StockReservation::query()
+                            ->whereIn(
+                                'order_item_id',
+                                $record->items()->select('id')
+                            )
+                            ->where(
+                                'status',
+                                StockReservationStatus::Active->value
+                            )
+                            ->with(['orderItem', 'batch'])
+                            ->orderBy('id')
+                            ->get()
+                            ->mapWithKeys(function (
+                                StockReservation $reservation
+                            ): array {
+                                $item = $reservation->orderItem;
+
+                                return [
+                                    $reservation->id =>
+                                        $item->product_name
+                                        .' — '.Price::quantityLabel(
+                                            (string) $reservation->quantity,
+                                            UnitType::from($item->unit_type)
+                                        )
+                                        .' — Lote '.$reservation->batch->batch_code,
+                                ];
+                            })
+                            ->all();
+                    })
+                    ->required(),
+
+                Select::make('resolution_type')
+                    ->label('Resolución')
+                    ->options([
+                        'recovered' => 'Recuperar para la venta',
+                        'waste' => 'Desechar como merma',
+                    ])
+                    ->required()
+                    ->native(false),
+
+                Textarea::make('reason')
+                    ->label('Motivo de la resolución')
+                    ->required()
+                    ->maxLength(255)
+                    ->rows(3),
+            ])
+            ->action(function (Order $record, array $data): void {
+                try {
+                    $reservation = StockReservation::query()
+                        ->whereIn(
+                            'order_item_id',
+                            $record->items()->select('id')
+                        )
+                        ->where(
+                            'status',
+                            StockReservationStatus::Active->value
+                        )
+                        ->find($data['reservation_id']);
+
+                    if ($reservation === null) {
+                        throw ValidationException::withMessages([
+                            'reservation_id' =>
+                                'La reserva seleccionada ya no está disponible.',
+                        ]);
+                    }
+
+                    app(StockService::class)->resolveReservation(
+                        reservationId: $reservation->id,
+                        by: auth()->user(),
+                        resolutionType: $data['resolution_type'],
+                        reason: $data['reason'],
+                    );
+
+                    $record->refresh();
+
+                    Notification::make()
+                        ->title('Mercancía resuelta correctamente')
+                        ->success()
+                        ->send();
+                } catch (ValidationException $e) {
+                    Notification::make()
+                        ->title(collect($e->errors())->flatten()->first())
+                        ->danger()
+                        ->send();
+                }
+            });
     }
 
     // Ejecuta el cambio y avisa del resultado. Los errores de validación se muestran como aviso rojo.

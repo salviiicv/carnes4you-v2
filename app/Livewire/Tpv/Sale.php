@@ -9,6 +9,7 @@ use App\Services\CashRegisterService;
 use App\Services\DiscountService;
 use App\Services\PricingService;
 use App\Services\SaleService;
+use App\Services\StockService;
 use App\Services\TpvAuthService;
 use App\Services\TpvDeviceResolver;
 use App\Support\Price;
@@ -118,6 +119,15 @@ class Sale extends Component
             return;
         }
 
+        if (Price::toUnits($quantity, 3) > $this->remainingAvailableUnits($product)) {
+            $this->addError(
+                'addQuantity',
+                'No hay suficientes existencias disponibles para añadir esa cantidad.'
+            );
+
+            return;
+        }
+
         $preparationId = $this->addPreparationId !== '' ? (int) $this->addPreparationId : null;
 
         if ($preparationId !== null
@@ -174,6 +184,12 @@ class Sale extends Component
 
             if ($product === null || $quantity === null || ! Price::isValidQuantity($product, $quantity)) {
                 $this->lineErrors[$key] = $product ? $this->quantityHint($product) : 'Este producto ya no está disponible.';
+
+                return;
+            }
+
+            if (Price::toUnits($quantity, 3) > $this->remainingAvailableUnits($product, $key)) {
+                $this->lineErrors[$key] = 'No hay suficientes existencias disponibles para esa cantidad.';
 
                 return;
             }
@@ -320,12 +336,17 @@ class Sale extends Component
             $changeCents = $given === null ? null : $given - $quote['total'];
         }
 
+        $selected = $this->selectedProductId !== null
+            ? Product::visible()->with('preparationTypes')->find($this->selectedProductId)
+            : null;
+
         return view('livewire.tpv.sale', [
             'hasSession' => $session !== null,
             'results' => $this->searchResults(),
-            'selected' => $this->selectedProductId !== null
-                ? Product::visible()->with('preparationTypes')->find($this->selectedProductId)
-                : null,
+            'selected' => $selected,
+            'selectedAvailableUnits' => $selected !== null
+                ? $this->remainingAvailableUnits($selected)
+                : 0,
             'quote' => $quote,
             'discount' => $discount,
             'discountError' => $discountError,
@@ -362,9 +383,17 @@ class Sale extends Component
                 ->where('name', 'ilike', $like)
                 ->orWhere('sku', 'ilike', $like)
                 ->orWhere('barcode', $term))
-            ->orderBy('name')
-            ->limit(8)
-            ->get();
+                ->orderBy('name')
+                ->limit(8)
+                ->get()
+                ->map(function (Product $product): Product {
+                    $product->setAttribute(
+                        'available_units',
+                        $this->remainingAvailableUnits($product),
+                    );
+
+                    return $product;
+                });
     }
 
     // Líneas calculables para mostrar. Las de productos que ya no se venden se saltan
@@ -442,6 +471,41 @@ class Sale extends Component
         $this->addPreparationId = '';
         $this->addNotes = '';
         $this->search = '';
+    }
+
+    private function availableQuantity(Product $product): string
+    {
+        return app(StockService::class)->availableQuantity(
+            $this->terminal()->store_id,
+            $product->id,
+        );
+    }
+
+    private function remainingAvailableUnits(
+        Product $product,
+        ?string $excludeKey = null,
+    ): int {
+        $available = Price::toUnits(
+            $this->availableQuantity($product),
+            3,
+        );
+
+        foreach ($this->lines as $line) {
+            if ((int) $line['product_id'] !== $product->id) {
+                continue;
+            }
+
+            if ($excludeKey !== null && $line['key'] === $excludeKey) {
+                continue;
+            }
+
+            $available -= Price::toUnits(
+                (string) $line['quantity'],
+                3,
+            );
+        }
+
+        return max(0, $available);
     }
 
     private function quantityHint(Product $product): string
