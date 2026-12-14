@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Store;
 use App\Services\CartService;
 use App\Services\DiscountService;
+use App\Services\InvoiceService;
 use App\Services\OrderService;
 use App\Services\PricingService;
 use App\Services\StockService;
@@ -89,8 +90,13 @@ class CheckoutController extends Controller
             }
         }
 
+        $quote = $this->pricing->quote($summary['lines'], $discount);
+
+        $requiresFullInvoice = $quote['total'] > InvoiceService::SIMPLIFIED_LIMIT_CENTS;
+
         return view('checkout.show', [
-            'quote' => $this->pricing->quote($summary['lines'], $discount),
+            'quote' => $quote,
+            'requiresFullInvoice' => $requiresFullInvoice,
             'discount' => $discount,
             'discountError' => $discountError,
             'stores' => $stores,
@@ -129,13 +135,20 @@ class CheckoutController extends Controller
         $data = $request->validate([
             'store_id' => ['required', 'integer'],
             'notes' => ['nullable', 'string', 'max:500'],
+            'full_invoice' => ['nullable', 'boolean'],
+            'invoice_customer' => ['nullable', 'array'],
         ]);
+
+        $customer = $request->boolean('full_invoice')
+            ? ($data['invoice_customer'] ?? [])
+            : null;
 
         $order = $this->orders->place(
             $request->user(),
             (int) $data['store_id'],
             $request->session()->get(self::DISCOUNT_SESSION_KEY),
             $data['notes'] ?? null,
+            $customer,
         );
 
         $request->session()->forget(self::DISCOUNT_SESSION_KEY);

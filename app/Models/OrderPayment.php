@@ -12,7 +12,7 @@ class OrderPayment extends Model
 {
     // order_id no es fillable: se asigna siempre a través de $order->payments()
     protected $fillable = [
-        'tpv_session_id', 'payment_method', 'payment_type', 'status', 'amount', 'amount_tendered', 'change_given', 'provider', 'provider_reference', 'paid_at',
+        'tpv_session_id', 'payment_method', 'payment_type', 'status', 'amount', 'amount_tendered', 'change_given', 'provider', 'provider_reference', 'paid_at', 'is_surplus',
     ];
 
     protected function casts(): array
@@ -25,6 +25,7 @@ class OrderPayment extends Model
             'amount_tendered' => 'decimal:2',
             'change_given' => 'decimal:2',
             'paid_at' => 'datetime',
+            'is_surplus' => 'boolean',
         ];
     }
 

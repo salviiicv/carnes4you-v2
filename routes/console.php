@@ -13,3 +13,13 @@ Schedule::command('orders:expire-unpaid')->everyMinute();
 
 // Cada 5 minutos se marcan como no recogidos los pedidos listos cuya reserva ha vencido
 Schedule::command('orders:expire-ready')->everyFiveMinutes();
+
+// Cada 5 minutos se recuperan las facturas pendientes de pedidos pagados
+Schedule::command('invoices:recover-pending')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(10);
+
+// Reconcilia los reembolsos de cobros sobrantes con Stripe.
+Schedule::command('payments:reconcile-surplus')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(10);

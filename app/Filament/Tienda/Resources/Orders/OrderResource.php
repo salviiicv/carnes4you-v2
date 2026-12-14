@@ -108,6 +108,18 @@ class OrderResource extends Resource
                     ->label('Estado')
                     ->badge(),
 
+                TextColumn::make('cancellation_pending')
+                    ->label('Cancelación')
+                    ->state(fn (Order $record): ?string =>
+                        $record->cancellation_requested_at !== null
+                        && $record->payment_status === OrderPaymentStatus::Paid
+                            ? 'Cancelación pendiente'
+                            : null
+                    )
+                    ->badge()
+                    ->color('warning')
+                    ->placeholder('—'),
+
                 TextColumn::make('expires_at')
                     ->label('Reservado hasta')
                     ->dateTime('d/m/Y H:i', self::TIMEZONE)
@@ -152,6 +164,39 @@ class OrderResource extends Resource
                         TextEntry::make('placed_at')->label('Hecho el')->dateTime('d/m/Y H:i', self::TIMEZONE),
                         TextEntry::make('store.name')->label('Tienda de recogida'),
                         TextEntry::make('expires_at')->label('Reservado hasta')->dateTime('d/m/Y H:i', self::TIMEZONE)->placeholder('—'),
+                    ]),
+
+                Section::make('Solicitud de cancelación')
+                    ->columns(3)
+                    ->columnSpanFull()
+                    ->visible(fn (Order $record): bool =>
+                        $record->cancellation_requested_at !== null
+                    )
+                    ->components([
+                        TextEntry::make('cancellation_pending')
+                            ->label('Estado de la cancelación')
+                            ->state(fn (Order $record): string =>
+                                $record->payment_status === OrderPaymentStatus::Refunded
+                                    ? 'Completada'
+                                    : 'Pendiente de revisión'
+                            )
+                            ->badge()
+                            ->color(fn (Order $record): string =>
+                                $record->payment_status === OrderPaymentStatus::Refunded
+                                    ? 'success'
+                                    : 'warning'
+                            ),
+
+                        TextEntry::make('cancellation_requested_at')
+                            ->label('Fecha de solicitud')
+                            ->dateTime('d/m/Y H:i', self::TIMEZONE),
+
+                        TextEntry::make('cancellationRequestedBy.name')
+                            ->label('Solicitada por'),
+
+                        TextEntry::make('cancellation_reason')
+                            ->label('Motivo')
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Cliente')

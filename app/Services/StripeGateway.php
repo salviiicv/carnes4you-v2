@@ -67,6 +67,23 @@ class StripeGateway
         );
     }
 
+    // Consulta todos los reembolsos asociados a un pago de Stripe
+    public function listRefunds(string $paymentIntentId): array
+    {
+        $refunds = [];
+
+        $collection = $this->client()->refunds->all([
+            'payment_intent' => $paymentIntentId,
+            'limit' => 100,
+        ]);
+
+        foreach ($collection->autoPagingIterator() as $refund) {
+            $refunds[] = $refund;
+        }
+
+        return $refunds;
+    }
+
     // Comprueba la firma del aviso y lo convierte en un evento.
     // Lanza una excepción si el aviso no viene de Stripe.
     public function constructEvent(string $payload, ?string $signature): Event

@@ -16,6 +16,7 @@ use Illuminate\Validation\ValidationException;
 use Stripe\Checkout\Session;
 use Stripe\Event;
 use Stripe\Exception\ApiErrorException;
+use Stripe\Refund;
 use Throwable;
 
 class PaymentService
@@ -23,7 +24,7 @@ class PaymentService
     // Stripe no admite cobros de menos de 0,50 €
     private const MIN_AMOUNT_CENTS = 50;
 
-    public function __construct(private StripeGateway $stripe)
+    public function __construct(private StripeGateway $stripe, private InvoiceService $invoices)
     {
     }
 
@@ -120,9 +121,10 @@ class PaymentService
         $paymentIntent = is_string($session->payment_intent) ? $session->payment_intent : null;
 
         $received = null;       // pedido pagado ahora: hay que avisar al cliente
+        $invoiceRetry = null;
         $refundPaymentId = null; // pago que llegó tarde o repetido: hay que reembolsarlo
 
-        DB::transaction(function () use ($session, $orderId, $paymentIntent, &$received, &$refundPaymentId) {
+        DB::transaction(function () use ($session, $orderId, $paymentIntent, &$received, &$refundPaymentId, &$invoiceRetry) {
             // Se bloquea el pedido: aviso y página de vuelta pueden llegar a la vez
             $order = Order::whereKey($orderId)->lockForUpdate()->first();
 
@@ -153,8 +155,15 @@ class PaymentService
                 ->lockForUpdate()
                 ->first();
 
-            // Ya procesado
+            // Si el cobro ya se procesó, solo se recupera la factura del pago legítimo
             if ($payment !== null && in_array($payment->status, [TransactionStatus::Captured, TransactionStatus::Refunded], true)) {
+                if ($payment->status === TransactionStatus::Captured
+                    && ! $payment->is_surplus
+                    && $order->payment_status === OrderPaymentStatus::Paid
+                    && $order->invoice_required) {
+                    $invoiceRetry = $order;
+                }
+
                 return;
             }
 
@@ -169,15 +178,17 @@ class PaymentService
                 ]);
             }
 
-            // A partir de aquí el dinero ya está cobrado: se guarda la referencia del pago
+            // Se comprueba si el pedido todavía admite el cobro.
+            $isWaiting = $order->fulfillment_status === FulfillmentStatus::PendingPayment
+                && $order->payment_status === OrderPaymentStatus::Unpaid;
+
+            // Se confirma el cobro y se registra si es legítimo o sobrante.
             $payment->update([
                 'status' => TransactionStatus::Captured,
                 'paid_at' => now(),
                 'provider_reference' => $paymentIntent ?? $session->id,
+                'is_surplus' => ! $isWaiting,
             ]);
-
-            $isWaiting = $order->fulfillment_status === FulfillmentStatus::PendingPayment
-                && $order->payment_status === OrderPaymentStatus::Unpaid;
 
             if (! $isWaiting) {
                 // El pedido ya estaba cancelado o pagado: este cobro sobra y se devolverá
@@ -211,7 +222,13 @@ class PaymentService
 
         // Fuera de la transacción: si falla el correo o el reembolso, el pago ya está guardado
         if ($received !== null) {
+            $this->issueInvoice($received);
+
             $this->sendReceivedEmail($received);
+        }
+
+        if ($invoiceRetry !== null) {
+            $this->issueInvoice($invoiceRetry);
         }
 
         if ($refundPaymentId !== null) {
@@ -254,7 +271,11 @@ class PaymentService
     {
         $payment = OrderPayment::find($paymentId);
 
-        if ($payment === null) {
+        // Solo se pueden reembolsar cobros sobrantes confirmados.
+        if ($payment === null
+            || ! $payment->is_surplus
+            || $payment->payment_type->value !== 'payment'
+            || $payment->status !== TransactionStatus::Captured) {
             return;
         }
 
@@ -271,8 +292,79 @@ class PaymentService
             return;
         }
 
+        if ($refund->status !== 'succeeded') {
+            Log::warning('Stripe: reembolso de un cobro sobrante no confirmado', [
+                'payment_id' => $payment->id,
+                'refund' => $refund->id,
+                'status' => $refund->status,
+            ]);
+
+            return;
+        }
+
+        $this->recordSurplusRefund($payment, $refund);
+    }
+
+    // Consulta en Stripe si un cobro sobrante ya ha sido reembolsado
+    public function reconcileSurplusRefund(int $paymentId): bool
+    {
+        $payment = OrderPayment::findOrFail($paymentId);
+
+        if (! $payment->is_surplus
+            || $payment->payment_type->value !== 'payment'
+            || $payment->status !== TransactionStatus::Captured) {
+            return false;
+        }
+
+        $refunds = $this->stripe->listRefunds(
+            $payment->provider_reference
+        );
+
+        foreach ($refunds as $refund) {
+            if ($refund->status === 'succeeded'
+                && $refund->payment_intent === $payment->provider_reference
+                && (int) $refund->amount === Price::toUnits((string) $payment->amount, 2)
+                && strtolower((string) $refund->currency) === config('stripe.currency')) {
+                $this->recordSurplusRefund($payment, $refund);
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Registra la devolución confirmada de un cobro sobrante
+    private function recordSurplusRefund(OrderPayment $payment, Refund $refund): void
+    {
+        // Solo se registran reembolsos completos, confirmados y asociados al cobro.
+        if ($refund->status !== 'succeeded'
+            || $refund->payment_intent !== $payment->provider_reference
+            || (int) $refund->amount !== Price::toUnits((string) $payment->amount, 2)
+            || strtolower((string) $refund->currency) !== config('stripe.currency')) {
+            Log::error('Stripe: los datos del reembolso sobrante no coinciden con el cobro', [
+                'payment_id' => $payment->id,
+                'refund' => $refund->id,
+            ]);
+
+            throw ValidationException::withMessages([
+                'payment' => 'No se ha podido validar el reembolso del cobro sobrante.',
+            ]);
+        }
+
         DB::transaction(function () use ($payment, $refund) {
-            $order = Order::whereKey($payment->order_id)->lockForUpdate()->first();
+            $order = Order::whereKey($payment->order_id)->lockForUpdate()->firstOrFail();
+
+            // Se bloquea el pago para evitar registrar dos veces el mismo reembolso.
+            $payment = OrderPayment::whereKey($payment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $payment->is_surplus
+                || $payment->payment_type->value !== 'payment'
+                || $payment->status !== TransactionStatus::Captured) {
+                return;
+            }
 
             $payment->update(['status' => TransactionStatus::Refunded]);
 
@@ -284,6 +376,7 @@ class PaymentService
                 'provider' => 'stripe',
                 'provider_reference' => $refund->id,
                 'paid_at' => now(),
+                'is_surplus' => true,
             ]);
 
             // Pedido cancelado que se pagó tarde: queda como reembolsado.
@@ -299,6 +392,25 @@ class PaymentService
                 ]);
             }
         });
+    }
+
+    private function issueInvoice(Order $order): void
+    {
+        if (! $order->invoice_required) {
+            return;
+        }
+
+        try {
+            $this->invoices->issueForOrder(
+                $order->id,
+                $order->invoice_customer,
+            );
+        } catch (Throwable $e) {
+            Log::error('No se pudo emitir la factura del pedido', [
+                'order' => $order->order_number,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     private function sendReceivedEmail(Order $order): void

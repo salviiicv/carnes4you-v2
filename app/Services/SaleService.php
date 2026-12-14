@@ -25,6 +25,7 @@ class SaleService
         private PricingService $pricing,
         private DiscountService $discounts,
         private StockService $stock,
+        private InvoiceService $invoices,
     ) {
     }
 
@@ -38,12 +39,13 @@ class SaleService
         ?string $discountCode,
         string $method,
         ?int $tenderedCents,
+        ?array $customer = null,
     ): Order {
         if (! in_array($method, ['cash', 'card_pos'], true)) {
             throw ValidationException::withMessages(['paymentMethod' => 'Elige cómo paga el cliente.']);
         }
 
-        return DB::transaction(function () use ($terminal, $employee, $rawLines, $discountCode, $method, $tenderedCents) {
+        return DB::transaction(function () use ($terminal, $employee, $rawLines, $discountCode, $method, $tenderedCents, $customer) {
             // Se bloquea la caja: no se puede vender mientras alguien la cierra
             $current = $this->cash->currentSession($terminal);
 
@@ -76,6 +78,10 @@ class SaleService
                 throw ValidationException::withMessages(['lines' => 'La venta no tiene importe.']);
             }
 
+            if ($customer !== null || $quote['total'] > InvoiceService::SIMPLIFIED_LIMIT_CENTS) {
+                $customer = $this->invoices->validateCustomer($customer);
+            }
+
             // Efectivo: lo entregado tiene que cubrir el total; el cambio es la diferencia
             $given = null;
             $change = null;
@@ -95,6 +101,8 @@ class SaleService
             // Una sola inserción con todos los datos (cliente: ninguno en mostrador)
             $order = new Order();
             $order->forceFill([
+                'invoice_required' => true,
+                'invoice_customer' => $customer,
                 'order_number' => Order::nextOrderNumber(),
                 'store_id' => $terminal->store_id,
                 'user_id' => null,
@@ -117,7 +125,7 @@ class SaleService
 
             // Líneas: copia de producto, precio, IVA y coste en el momento de la venta
             $orderItems = [];
-            
+
             foreach ($quote['lines'] as $line) {
                 $item = $line['item'];
                 $product = $line['product'];
@@ -187,6 +195,8 @@ class SaleService
                 'changed_by' => $employee->id,
                 'note' => 'Venta de mostrador',
             ]);
+
+            $this->invoices->issueForOrder($order->id, $customer);
 
             return $order;
         });

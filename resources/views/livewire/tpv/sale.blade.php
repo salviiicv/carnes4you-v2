@@ -249,6 +249,81 @@
                     @endif
                 </div>
 
+                {{-- Facturación --}}
+                @if ($quote)
+                    <div class="rounded-lg border border-neutral-200 bg-white p-4">
+                        <h2 class="font-semibold">Facturación</h2>
+
+                        @if ($requiresFullInvoice)
+                            <p class="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                                Es obligatorio emitir una factura completa
+                                para ventas superiores a 3.000 €.
+                            </p>
+                        @else
+                            <label class="mt-3 flex items-center gap-2 text-sm">
+                                <input type="checkbox"
+                                    wire:model.live="fullInvoice"
+                                    class="rounded border-neutral-300 text-red-700 focus:ring-red-600">
+                                Solicitar factura completa
+                            </label>
+                        @endif
+
+                        @if ($fullInvoice || $requiresFullInvoice)
+                            <div class="mt-4 space-y-3">
+                                @foreach ([
+                                    'legal_name' => 'Nombre completo o razón social',
+                                    'tax_id' => 'NIF / CIF',
+                                    'street' => 'Domicilio fiscal',
+                                    'postal_code' => 'Código postal',
+                                    'city' => 'Municipio',
+                                    'province' => 'Provincia',
+                                    'country' => 'País (código ISO)',
+                                ] as $field => $label)
+                                    <label class="block">
+                                        <span class="block text-sm font-medium">
+                                            {{ $label }}
+                                        </span>
+
+                                        <input type="text"
+                                            wire:model.live.debounce.300ms="invoiceCustomer.{{ $field }}"
+                                            autocomplete="off"
+                                            class="mt-1 block w-full rounded-md border border-neutral-300 px-3 py-2 focus:border-red-600 focus:outline-none focus:ring-1 focus:ring-red-600">
+
+                                        @error($field)
+                                            <span class="mt-1 block text-sm text-red-700">
+                                                {{ $message }}
+                                            </span>
+                                        @enderror
+                                    </label>
+                                @endforeach
+
+                                @error('invoiceCustomer')
+                                    <p class="text-sm text-red-700">{{ $message }}</p>
+                                @enderror
+
+                                @if ($invoiceCustomerValidated)
+                                    <p class="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">
+                                        Datos fiscales validados correctamente.
+                                    </p>
+                                @else
+                                    <button type="button"
+                                            wire:click="validateInvoiceCustomer"
+                                            wire:loading.attr="disabled"
+                                            class="w-full rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:border-red-600 disabled:opacity-40">
+                                        Validar datos fiscales
+                                    </button>
+                                @endif
+                            </div>
+                        @endif
+
+                        @if (! $fullInvoice && ! $requiresFullInvoice)
+                            <p class="mt-2 text-sm text-neutral-500">
+                                Se emitirá una factura simplificada.
+                            </p>
+                        @endif
+                    </div>
+                @endif
+
                 {{-- Cobro --}}
                 <div class="rounded-lg border border-neutral-200 bg-white p-4">
                     <h2 class="font-semibold">Cobro</h2>
@@ -290,7 +365,15 @@
                             </p>
                         @endif
                     @else
-                        <p class="mt-3 text-sm text-neutral-600">Cobra en el datáfono y confirma aquí la venta.</p>
+                        @if (($fullInvoice || $requiresFullInvoice) && ! $invoiceCustomerValidated)
+                            <p class="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                                Valida los datos fiscales antes de cobrar en el datáfono.
+                            </p>
+                        @else
+                            <p class="mt-3 text-sm text-neutral-600">
+                                Cobra en el datáfono y confirma aquí la venta.
+                            </p>
+                        @endif
                     @endif
 
                     <div class="mt-4 grid grid-cols-2 gap-3">
@@ -320,7 +403,8 @@
                         <p class="mt-3 rounded bg-red-50 px-3 py-2 text-sm text-red-800">{{ $message }}</p>
                     @enderror
 
-                    <button type="button" wire:click="pay" wire:loading.attr="disabled" @disabled(! $quote)
+                    <button type="button" wire:click="pay" wire:loading.attr="disabled"
+                            @disabled(! $quote || (($fullInvoice || $requiresFullInvoice) && ! $invoiceCustomerValidated))
                             class="mt-4 w-full rounded-md bg-red-700 px-4 py-4 text-xl font-bold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-40">
                         Cobrar {{ Price::format($quote['total'] ?? 0) }}
                     </button>

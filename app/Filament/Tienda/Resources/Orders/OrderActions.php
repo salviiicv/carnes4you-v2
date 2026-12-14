@@ -39,7 +39,10 @@ class OrderActions
             ->label('Empezar a preparar')
             ->icon(Heroicon::OutlinedPlay)
             ->color('info')
-            ->visible(fn (Order $record): bool => $record->fulfillment_status === FulfillmentStatus::Received)
+            ->visible(fn (Order $record): bool =>
+                $record->cancellation_requested_at === null
+                && $record->fulfillment_status === FulfillmentStatus::Received
+            )
             ->action(fn (Order $record) => self::run(
                 $record,
                 fn (OrderStatusService $service) => $service->startPreparing($record, auth()->user()),
@@ -53,7 +56,13 @@ class OrderActions
             ->label('Marcar como listo')
             ->icon(Heroicon::OutlinedCheckCircle)
             ->color('success')
-            ->visible(fn (Order $record): bool => in_array($record->fulfillment_status, [FulfillmentStatus::Received, FulfillmentStatus::Preparing], true))
+            ->visible(fn (Order $record): bool =>
+                $record->cancellation_requested_at === null
+                && in_array($record->fulfillment_status, [
+                    FulfillmentStatus::Received,
+                    FulfillmentStatus::Preparing,
+                ], true)
+            )
             ->requiresConfirmation()
             ->modalDescription('Se avisará al cliente por email y el pedido quedará reservado.')
             ->action(fn (Order $record) => self::run(
@@ -69,7 +78,10 @@ class OrderActions
             ->label('Entregado al cliente')
             ->icon(Heroicon::OutlinedCheckBadge)
             ->color('gray')
-            ->visible(fn (Order $record): bool => $record->fulfillment_status === FulfillmentStatus::Ready)
+            ->visible(fn (Order $record): bool =>
+                $record->cancellation_requested_at === null
+                && $record->fulfillment_status === FulfillmentStatus::Ready
+            )
             ->requiresConfirmation()
             ->action(fn (Order $record) => self::run(
                 $record,
@@ -81,19 +93,34 @@ class OrderActions
     public static function cancel(): Action
     {
         return Action::make('cancelByStore')
-            ->label('Cancelar y reembolsar')
+            ->databaseTransaction(false)
+            ->label(fn (Order $record): string =>
+                $record->cancellation_requested_at !== null
+                    ? 'Reintentar cancelación'
+                    : 'Cancelar y reembolsar'
+            )
             ->icon(Heroicon::OutlinedXCircle)
             ->color('danger')
             ->visible(fn (Order $record): bool => $record->payment_status === OrderPaymentStatus::Paid
                 && in_array($record->fulfillment_status, [FulfillmentStatus::Received, FulfillmentStatus::Preparing, FulfillmentStatus::Ready], true))
             ->requiresConfirmation()
             ->modalHeading('Cancelar el pedido y reembolsar al cliente')
-            ->modalDescription('Se devolverá el importe completo a la tarjeta del cliente y se le avisará por email. No se puede deshacer.')
+            ->modalDescription(fn (Order $record): string =>
+                $record->cancellation_requested_at !== null
+                    ? 'Este pedido tiene una cancelación pendiente. Se comprobará el estado del reembolso en Stripe antes de continuar.'
+                    : 'Se devolverá el importe completo a la tarjeta del cliente y se le avisará por email. No se puede deshacer.'
+            )
             ->schema([
                 Textarea::make('reason')
                     ->label('Motivo (se le muestra al cliente)')
+                    ->default(fn (Order $record): ?string =>
+                        $record->cancellation_reason
+                    )
+                    ->readOnly(fn (Order $record): bool =>
+                        $record->cancellation_requested_at !== null
+                    )
                     ->required()
-                    ->maxLength(200)
+                    ->maxLength(255)
                     ->rows(2),
             ])
             ->action(fn (Order $record, array $data) => self::run(
@@ -228,6 +255,9 @@ class OrderActions
 
             Notification::make()->title($success)->success()->send();
         } catch (ValidationException $e) {
+            // Actualiza el pedido por si se ha registrado una solicitud de cancelación.
+            $record->refresh();
+
             Notification::make()
                 ->title(collect($e->errors())->flatten()->first())
                 ->danger()

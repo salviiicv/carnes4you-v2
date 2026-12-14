@@ -18,6 +18,7 @@ class ExpireReadyOrders extends Command
     {
         $expired = Order::query()
             ->where('fulfillment_status', FulfillmentStatus::Ready->value)
+            ->whereNull('cancellation_requested_at')
             ->where('expires_at', '<', now())
             ->get();
 

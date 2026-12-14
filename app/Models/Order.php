@@ -15,7 +15,7 @@ class Order extends Model
 {
     // Los pedidos los crea siempre código del servidor, por eso el fillable incluye los datos de creación.
     protected $fillable = [
-        'order_number', 'store_id', 'user_id', 'employee_id', 'tpv_session_id', 'channel', 'fulfillment_type', 'payment_status', 'fulfillment_status', 'delivery_zone_id', 'shipping_address_id', 'billing_address_id', 'shipping_address', 'billing_address', 'customer_name', 'customer_phone', 'customer_email', 'discount_id', 'discount_code', 'discount_amount', 'subtotal_net', 'shipping_net', 'shipping_vat', 'tax_amount', 'total_gross', 'customer_notes', 'internal_notes', 'placed_at', 'payment_expires_at',
+        'order_number', 'store_id', 'user_id', 'employee_id', 'tpv_session_id', 'channel', 'fulfillment_type', 'payment_status', 'fulfillment_status', 'delivery_zone_id', 'shipping_address_id', 'billing_address_id', 'shipping_address', 'billing_address', 'invoice_customer', 'invoice_required', 'customer_name', 'customer_phone', 'customer_email', 'discount_id', 'discount_code', 'discount_amount', 'subtotal_net', 'shipping_net', 'shipping_vat', 'tax_amount', 'total_gross', 'customer_notes', 'internal_notes', 'placed_at', 'payment_expires_at', 'cancellation_requested_at', 'cancellation_requested_by', 'cancellation_reason',
     ];
 
     // Mismos valores por defecto que la base de datos
@@ -37,6 +37,8 @@ class Order extends Model
             'fulfillment_status' => FulfillmentStatus::class,
             'shipping_address' => 'array',
             'billing_address' => 'array',
+            'invoice_customer' => 'array',
+            'invoice_required' => 'boolean',
             'discount_amount' => 'decimal:2',
             'subtotal_net' => 'decimal:2',
             'shipping_net' => 'decimal:2',
@@ -50,6 +52,8 @@ class Order extends Model
             'picked_up_at' => 'datetime',
             'paid_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'cancellation_requested_at' => 'datetime',
+            'cancellation_requested_by' => 'integer',
         ];
     }
 
@@ -114,5 +118,16 @@ class Order extends Model
     public function statusHistories(): HasMany
     {
         return $this->hasMany(OrderStatusHistory::class)->orderBy('created_at');
+    }
+
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(Invoice::class);
+    }
+
+    // Usuario que solicitó la cancelación del pedido.
+    public function cancellationRequestedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancellation_requested_by');
     }
 }

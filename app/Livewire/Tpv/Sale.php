@@ -7,6 +7,7 @@ use App\Models\ShoppingCartItem;
 use App\Models\TpvTerminal;
 use App\Services\CashRegisterService;
 use App\Services\DiscountService;
+use App\Services\InvoiceService;
 use App\Services\PricingService;
 use App\Services\SaleService;
 use App\Services\StockService;
@@ -44,6 +45,22 @@ class Sale extends Component
     public string $tendered = '';
     public string $employeeCode = '';
     public string $pin = '';
+
+    //Facturación
+    public bool $fullInvoice = false;
+
+    #[\Livewire\Attributes\Locked]
+    public bool $invoiceCustomerValidated = false;
+
+    public array $invoiceCustomer = [
+        'legal_name' => '',
+        'tax_id' => '',
+        'street' => '',
+        'postal_code' => '',
+        'city' => '',
+        'province' => '',
+        'country' => 'ES',
+    ];
 
     // ------------------------------------------------------------ búsqueda
 
@@ -255,6 +272,28 @@ class Sale extends Component
         }
     }
 
+    public function validateInvoiceCustomer(): void
+    {
+        $this->invoiceCustomerValidated = false;
+
+        $this->resetErrorBag();
+
+        $this->invoiceCustomer = app(InvoiceService::class)
+            ->validateCustomer($this->invoiceCustomer);
+
+        $this->invoiceCustomerValidated = true;
+    }
+
+    public function updatedInvoiceCustomer(): void
+    {
+        $this->invoiceCustomerValidated = false;
+    }
+
+    public function updatedFullInvoice(): void
+    {
+        $this->invoiceCustomerValidated = false;
+    }
+
     public function pay(): mixed
     {
         $terminal = $this->terminal();
@@ -286,6 +325,21 @@ class Sale extends Component
                 }
             }
 
+            $quote = $this->currentQuote();
+
+            $requiresFullInvoice = $quote !== null
+                && $quote['total'] > InvoiceService::SIMPLIFIED_LIMIT_CENTS;
+
+            $customer = $this->fullInvoice || $requiresFullInvoice
+                ? $this->invoiceCustomer
+                : null;
+
+            if ($customer !== null && ! $this->invoiceCustomerValidated) {
+                throw ValidationException::withMessages([
+                    'invoiceCustomer' => 'Debes validar los datos fiscales antes de cobrar.',
+                ]);
+            }
+
             // 3. La venta (revalida todo en el servidor)
             $order = app(SaleService::class)->complete(
                 $terminal,
@@ -294,6 +348,7 @@ class Sale extends Component
                 $this->appliedCode,
                 $this->paymentMethod,
                 $tenderedCents,
+                $customer,
             );
         } finally {
             // El PIN nunca se queda en la pantalla
@@ -328,6 +383,9 @@ class Sale extends Component
 
         $quote = $quoteLines !== [] ? app(PricingService::class)->quote($quoteLines, $discount) : null;
 
+        $requiresFullInvoice = $quote !== null
+            && $quote['total'] > InvoiceService::SIMPLIFIED_LIMIT_CENTS;
+
         // Cambio a devolver (solo efectivo)
         $changeCents = null;
 
@@ -348,6 +406,7 @@ class Sale extends Component
                 ? $this->remainingAvailableUnits($selected)
                 : 0,
             'quote' => $quote,
+            'requiresFullInvoice' => $requiresFullInvoice,
             'discount' => $discount,
             'discountError' => $discountError,
             'changeCents' => $changeCents,

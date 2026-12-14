@@ -27,6 +27,7 @@ class OrderStatusService
         private RefundService $refunds,
         private DiscountService $discounts,
         private StockService $stock,
+        private InvoiceService $invoices,
     ) {
     }
 
@@ -69,7 +70,7 @@ class OrderStatusService
         return $ready;
     }
 
-    // Validate all stock reservations before preparing an order.
+    // Valida todas las reservas de stock antes de preparar un pedido.
     private function validateOrderReservations(Order $order): void
     {
         if ($order->payment_status !== OrderPaymentStatus::Paid) {
@@ -95,7 +96,6 @@ class OrderStatusService
     }
 
     // Listo -> Entregado
-// Listo -> Entregado
     public function markCompleted(Order $order, User $by): Order
     {
         return $this->transition(
@@ -140,11 +140,56 @@ class OrderStatusService
         );
     }
 
-    // La tienda cancela un pedido ya pagado: se reembolsa, se cancela, se libera el descuento y se avisa.
-// Cancela un pedido pagado y gestiona sus reservas de stock.
-    public function cancelByStore(Order $order, User $by, string $reason): Order
+    // Registra la solicitud de cancelación antes de contactar con Stripe.
+    private function requestCancellation(Order $order, User $by, string $reason): Order
     {
         $this->authorize($by, $order);
+
+        return DB::transaction(function () use ($order, $by, $reason) {
+            $locked = Order::whereKey($order->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! in_array($locked->fulfillment_status, [
+                FulfillmentStatus::Received,
+                FulfillmentStatus::Preparing,
+                FulfillmentStatus::Ready,
+            ], true) || $locked->payment_status !== OrderPaymentStatus::Paid) {
+                throw ValidationException::withMessages([
+                    'status' => 'Este pedido ya no se puede cancelar.',
+                ]);
+            }
+
+            // Conserva la solicitud original si se está reintentando.
+            if ($locked->cancellation_requested_at !== null) {
+                return $locked;
+            }
+
+            $reason = trim($reason);
+
+            if ($reason === '' || mb_strlen($reason) > 255) {
+                throw ValidationException::withMessages([
+                    'reason' => 'El motivo debe contener entre 1 y 255 caracteres.',
+                ]);
+            }
+
+            $locked->forceFill([
+                'cancellation_requested_at' => now(),
+                'cancellation_requested_by' => $by->id,
+                'cancellation_reason' => $reason,
+            ])->save();
+
+            return $locked;
+        });
+    }
+
+    // Cancela y reembolsa un pedido pagado, gestiona sus reservas y avisa al cliente.
+    public function cancelByStore(Order $order, User $by, string $reason): Order
+    {
+        $order = $this->requestCancellation($order, $by, $reason);
+
+        // Utiliza siempre el motivo de la solicitud original.
+        $reason = $order->cancellation_reason;
 
         $cancelled = DB::transaction(function () use ($order, $by, $reason) {
             $locked = Order::whereKey($order->id)
@@ -168,7 +213,14 @@ class OrderStatusService
 
             $previous = $locked->fulfillment_status;
 
-            // Refund while the order remains locked.
+            if ($locked->invoice_required) {
+                $this->invoices->issueForOrder(
+                    $locked->id,
+                    $locked->invoice_customer,
+                );
+            }
+
+            // Realiza el reembolso mientras el pedido permanece bloqueado.
             $this->refunds->refundOrder($locked);
 
             $locked->forceFill([
@@ -197,7 +249,7 @@ class OrderStatusService
                 $this->discounts->releaseUse($locked->discount_id);
             }
 
-            // Release reservations only if preparation has not started.
+            // Libera las reservas únicamente si la preparación no ha comenzado.
             if ($previous === FulfillmentStatus::Received) {
                 $orderItems = $locked->items()
                     ->orderBy('product_id')
@@ -211,6 +263,20 @@ class OrderStatusService
 
             return $locked;
         });
+
+        if ($cancelled->invoice_required) {
+            try {
+                $this->invoices->rectifyForOrder(
+                    $cancelled->id,
+                    $reason,
+                );
+            } catch (Throwable $e) {
+                Log::error('No se pudo emitir la factura rectificativa', [
+                    'order' => $cancelled->order_number,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
 
         $this->send(
             $cancelled,
@@ -235,6 +301,13 @@ class OrderStatusService
             if (! in_array($locked->fulfillment_status, $from, true)) {
                 throw ValidationException::withMessages([
                     'status' => 'Este pedido ya no está en un estado que permita esa acción. Actualiza la pantalla.',
+                ]);
+            }
+
+            // Impide avanzar un pedido cuya cancelación está en curso
+            if ($locked->cancellation_requested_at !== null) {
+                throw ValidationException::withMessages([
+                    'status' => 'Este pedido tiene una solicitud de cancelación pendiente de resolver.',
                 ]);
             }
 

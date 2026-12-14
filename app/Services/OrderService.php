@@ -27,14 +27,20 @@ class OrderService
         private DiscountService $discounts,
         private PaymentService $payments,
         private StockService $stock,
+        private InvoiceService $invoices,
     ) {
     }
 
     // Convierte el carrito del usuario en un pedido online con recogida, pendiente de pago.
     // Todo ocurre en una transacción: o se crea el pedido completo o no se crea nada.
-    public function place(User $user, int $storeId, ?string $discountCode, ?string $notes): Order
-    {
-        return DB::transaction(function () use ($user, $storeId, $discountCode, $notes) {
+    public function place(
+        User $user,
+        int $storeId,
+        ?string $discountCode,
+        ?string $notes,
+        ?array $customer = null,
+    ): Order {
+        return DB::transaction(function () use ($user, $storeId, $discountCode, $notes, $customer) {
             $cart = $this->carts->activeFor($user);
 
             // Se bloquea el carrito: si el formulario se envía dos veces, el segundo envío ya lo encuentra convertido
@@ -75,6 +81,10 @@ class OrderService
                 ]);
             }
 
+            if ($customer !== null || $quote['total'] > InvoiceService::SIMPLIFIED_LIMIT_CENTS) {
+                $customer = $this->invoices->validateCustomer($customer);
+            }
+
             $now = now();
 
             $order = Order::create([
@@ -90,6 +100,8 @@ class OrderService
                 'customer_name' => trim($user->name . ' ' . $user->surname),
                 'customer_phone' => $user->phone,
                 'customer_email' => $user->email,
+                'invoice_customer' => $customer,
+                'invoice_required' => true,
 
                 'discount_id' => $discount?->id,
                 'discount_code' => $discount?->code,
