@@ -108,7 +108,13 @@ class TpvController extends Controller
         /** @var TpvTerminal $terminal */
         $terminal = $request->attributes->get('tpv_terminal');
 
-        $order = Order::with(['items', 'payments', 'store', 'employee'])
+        $order = Order::with([
+            'items',
+            'payments',
+            'store',
+            'employee',
+            'invoices' => fn ($query) => $query->orderBy('issued_at')->orderBy('id'),
+        ])
             ->where('order_number', $number)
             ->where('channel', 'tpv')
             ->where('store_id', $terminal->store_id)

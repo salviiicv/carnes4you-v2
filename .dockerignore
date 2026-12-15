@@ -24,6 +24,7 @@ storage/framework/sessions/*
 storage/framework/views/*
 storage/app/public/*
 storage/app/private/*
+storage/fonts/
 database/*.sqlite
 
 tests

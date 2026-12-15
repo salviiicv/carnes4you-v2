@@ -24,6 +24,10 @@ return Application::configure(basePath: dirname(__DIR__))
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Evita guardar temporalmente el PIN del empleado en la sesión
+        // cuando falla la validación de un formulario.
+        $exceptions->dontFlash(['pin']);
+
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );

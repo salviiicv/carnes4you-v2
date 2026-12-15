@@ -1,5 +1,7 @@
 @use('App\Support\Price')
 @use('App\Enums\UnitType')
+@use('App\Enums\InvoiceType')
+@use('App\Enums\InvoiceStatus')
 
 <x-layouts.tpv title="Ticket {{ $order->order_number }}" :terminal="$terminal">
 
@@ -17,6 +19,88 @@
         </div>
     </div>
 
+    @if ($order->invoices->isNotEmpty())
+        <div class="mb-4 rounded-lg border border-neutral-200 bg-white p-4 print:hidden">
+            <h2 class="mb-3 font-semibold">Facturas de la venta</h2>
+
+            <div class="space-y-3">
+                @foreach ($order->invoices as $invoice)
+                    <div class="rounded-md border border-neutral-200 p-3">
+                        <p class="font-medium">
+                            {{ sprintf('%s-%06d', $invoice->series, $invoice->number) }}
+                        </p>
+
+                        <p class="text-sm text-neutral-600">
+                            {{ match ($invoice->invoice_type) {
+                                InvoiceType::Simplified => 'Factura simplificada',
+                                InvoiceType::Full => 'Factura completa',
+                                InvoiceType::Rectifying => 'Factura rectificativa',
+                            } }}
+                            ·
+                            {{ match ($invoice->status) {
+                                InvoiceStatus::Issued => 'Emitida',
+                                InvoiceStatus::Replaced => 'Sustituida',
+                                InvoiceStatus::Voided => 'Anulada',
+                            } }}
+                        </p>
+
+                        @if ($invoice->invoice_type === InvoiceType::Simplified)
+                            <a href="{{ route('tpv.invoices.download', $invoice->id) }}"
+                            class="mt-3 inline-block rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800">
+                                Descargar PDF
+                            </a>
+                        @else
+                            <form method="POST"
+                                action="{{ route('tpv.invoices.download-authenticated', $invoice->id) }}"
+                                class="mt-3 space-y-3">
+                                @csrf
+
+                                <p class="text-sm text-neutral-500">
+                                    Identifícate para descargar esta factura.
+                                </p>
+
+                                <div class="flex flex-wrap items-end gap-3">
+                                    <label class="block">
+                                        <span class="block text-sm font-medium">Código de empleado</span>
+                                        <input type="text"
+                                            name="employee_code"
+                                            maxlength="20"
+                                            autocomplete="off"
+                                            required
+                                            class="mt-1 rounded-md border border-neutral-300 px-3 py-2 text-sm">
+                                    </label>
+
+                                    <label class="block">
+                                        <span class="block text-sm font-medium">PIN</span>
+                                        <input type="password"
+                                            name="pin"
+                                            maxlength="6"
+                                            inputmode="numeric"
+                                            autocomplete="off"
+                                            required
+                                            class="mt-1 w-28 rounded-md border border-neutral-300 px-3 py-2 text-sm">
+                                    </label>
+
+                                    <button type="submit"
+                                        class="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800">
+                                        Descargar PDF
+                                    </button>
+                                </div>
+
+                                @error('employee_code', 'invoice_' . $invoice->id)
+                                    <p class="text-sm text-red-600">{{ $message }}</p>
+                                @enderror
+
+                                @error('pin', 'invoice_' . $invoice->id)
+                                    <p class="text-sm text-red-600">{{ $message }}</p>
+                                @enderror
+                            </form>
+                        @endif
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
     {{-- Ticket de 80 mm --}}
     <div class="mx-auto w-[302px] bg-white p-4 font-mono text-xs leading-5 text-black shadow print:shadow-none">
 

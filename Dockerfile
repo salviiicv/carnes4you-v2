@@ -7,8 +7,8 @@ ARG PHP_VERSION=8.4
 FROM serversideup/php:${PHP_VERSION}-fpm-nginx AS base
 
 USER root
-# intl lo exige Filament
-RUN install-php-extensions intl
+# Extensiones necesarias para Filament y la generación de documentos PDF
+RUN install-php-extensions intl gd
 USER www-data
 
 # ============================================================ 1. dependencias de PHP
@@ -48,6 +48,8 @@ ENV APP_ENV=production \
 COPY --chown=www-data:www-data --from=vendor /var/www/html/vendor ./vendor
 COPY --chown=www-data:www-data . .
 COPY --chown=www-data:www-data --from=assets /app/public/build ./public/build
+# Directorio de fuentes y caché de DomPDF
+RUN mkdir -p storage/fonts
 
 # Se prepara el autoload y los recursos de Filament. La clave de aplicación de aquí es
 # temporal y solo existe durante este paso: la real llega al arrancar, desde el .env del servidor.

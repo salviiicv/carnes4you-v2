@@ -2,6 +2,8 @@
 @use('App\Enums\UnitType')
 @use('App\Enums\FulfillmentStatus')
 @use('App\Enums\OrderPaymentStatus')
+@use('App\Enums\InvoiceType')
+@use('App\Enums\InvoiceStatus')
 
 <x-layouts.app :title="'Pedido ' . $order->order_number">
     <a href="{{ route('orders') }}" class="text-sm text-red-700 hover:underline">← Mis pedidos</a>
@@ -167,6 +169,56 @@
                     <p class="mt-3 text-neutral-600"><span class="font-medium text-neutral-800">Tus notas:</span> {{ $order->customer_notes }}</p>
                 @endif
             </div>
+
+            {{-- Facturas del pedido --}}
+            @if ($order->invoices->isNotEmpty())
+                <div class="rounded-lg border border-neutral-200 bg-white p-5 text-sm">
+                    <h2 class="font-semibold">Facturas</h2>
+
+                    <ul class="mt-3 divide-y divide-neutral-100">
+                        @foreach ($order->invoices as $invoice)
+                            @can('view', $invoice)
+                                <li class="space-y-2 py-3">
+                                    <p class="font-medium">
+                                        {{ sprintf('%s-%06d', $invoice->series, $invoice->number) }}
+                                    </p>
+
+                                    <p class="text-neutral-600">
+                                        {{ match ($invoice->invoice_type) {
+                                            InvoiceType::Simplified => 'Factura simplificada',
+                                            InvoiceType::Full => 'Factura completa',
+                                            InvoiceType::Rectifying => 'Factura rectificativa',
+                                        } }}
+                                    </p>
+
+                                    <p class="text-neutral-500">
+                                        Emitida el {{ $invoice->issued_at->timezone('Europe/Madrid')->format('d/m/Y') }}
+                                    </p>
+
+                                    <p class="text-neutral-600">
+                                        Estado: {{ match ($invoice->status) {
+                                            InvoiceStatus::Issued => 'Emitida',
+                                            InvoiceStatus::Replaced => 'Sustituida',
+                                            InvoiceStatus::Voided => 'Anulada',
+                                        } }}
+                                    </p>
+
+                                    <p class="font-semibold">
+                                        {{ Price::format(Price::toUnits((string) $invoice->total_gross, 2)) }}
+                                    </p>
+
+                                    @can('download', $invoice)
+                                        <a href="{{ route('invoices.download', $invoice) }}"
+                                        class="inline-block rounded-md border border-red-700 px-3 py-2 font-medium text-red-700 hover:bg-red-50">
+                                            Descargar PDF
+                                        </a>
+                                    @endcan
+                                </li>
+                            @endcan
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
         </aside>
     </div>
 </x-layouts.app>

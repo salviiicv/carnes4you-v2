@@ -1,4 +1,6 @@
 @use('App\Support\Price')
+@use('App\Enums\InvoiceType')
+@use('App\Enums\InvoiceStatus')
 
 <x-layouts.tpv title="Ventas" :terminal="$terminal">
 
@@ -59,6 +61,7 @@
                         <th class="px-4 py-3 font-medium">Hora</th>
                         <th class="px-4 py-3 font-medium">Empleado</th>
                         <th class="px-4 py-3 font-medium">Pago</th>
+                        <th class="px-4 py-3 font-medium">Facturas</th>
                         <th class="px-4 py-3 text-right font-medium">Total</th>
                     </tr>
                 </thead>
@@ -73,6 +76,34 @@
                             <td class="px-4 py-3">{{ trim($sale->employee->name . ' ' . $sale->employee->surname) }}</td>
                             <td class="px-4 py-3">
                                 {{ $payment ? ($payment->payment_method->value === 'cash' ? 'Efectivo' : 'Tarjeta') : '—' }}
+                            </td>
+                            <td class="px-4 py-3">
+                                @forelse ($sale->invoices as $invoice)
+                                    <div class="mb-2 last:mb-0">
+                                        <a href="{{ $invoice->invoice_type === InvoiceType::Simplified
+                                            ? route('tpv.invoices.download', $invoice->id)
+                                            : route('tpv.sale.ticket', $sale->order_number) }}"
+                                            class="font-medium text-red-700 hover:underline">
+                                            {{ sprintf('%s-%06d', $invoice->series, $invoice->number) }}
+                                        </a>
+
+                                        <p class="text-xs text-neutral-500">
+                                            {{ match($invoice->invoice_type) {
+                                                InvoiceType::Simplified => 'Simplificada',
+                                                InvoiceType::Full => 'Completa',
+                                                InvoiceType::Rectifying => 'Rectificativa',
+                                            } }}
+                                            .
+                                            {{ match($invoice->status) {
+                                                InvoiceStatus::Issued => 'Emitida',
+                                                InvoiceStatus::Replaced => 'Sustituida',
+                                                InvoiceStatus::Voided => 'Anulada',
+                                            } }}
+                                        </p>
+                                    </div>
+                                @empty
+                                    <span class="text-neutral-400">Sin facturas</span>
+                                @endforelse
                             </td>
                             <td class="px-4 py-3 text-right font-semibold">{{ Price::format(Price::toUnits((string) $sale->total_gross, 2)) }}</td>
                         </tr>

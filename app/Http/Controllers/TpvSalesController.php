@@ -42,7 +42,11 @@ class TpvSalesController extends Controller
             ->when($employeeId, fn ($query) => $query->where('employee_id', $employeeId));
 
         $sales = (clone $base)
-            ->with(['employee', 'payments'])
+            ->with([
+                'employee',
+                'payments',
+                'invoices' => fn ($query) => $query->orderBy('issued_at')->orderBy('id'),
+            ])
             ->orderByDesc('placed_at')
             ->orderByDesc('id')
             ->paginate(25)

@@ -9,10 +9,12 @@ use App\Http\Controllers\CartController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\StripeWebhookController;
 use App\Http\Controllers\TpvCashController;
 use App\Http\Controllers\TpvController;
+use App\Http\Controllers\TpvInvoiceController;
 use App\Http\Controllers\TpvOrderController;
 use App\Http\Controllers\TpvSalesController;
 use App\Http\Middleware\EnsureTpvDevice;
@@ -41,6 +43,18 @@ Route::prefix('tpv')->group(function () {
             ->where('number', 'C4Y-\d{4}-\d{6}')
             ->name('tpv.sale.ticket');
         Route::get('/ventas', [TpvSalesController::class, 'index'])->name('tpv.sales');
+
+        // Descarga de facturas simplificadas.
+        Route::get('/facturas/{invoice}/descargar', [TpvInvoiceController::class, 'download'])
+            ->whereNumber('invoice')
+            ->middleware('throttle:30,1')
+            ->name('tpv.invoices.download');
+
+        // Descarga de facturas mediante código y PIN del empleado.
+        Route::post('/facturas/{invoice}/descargar', [TpvInvoiceController::class, 'downloadAuthenticated'])
+            ->whereNumber('invoice')
+            ->middleware('throttle:20,1')
+            ->name('tpv.invoices.download-authenticated');
 
         // Pedidos online de la tienda: cada acción pide el código y el PIN del empleado
         Route::get('/pedidos', [TpvOrderController::class, 'index'])->name('tpv.orders');
@@ -134,6 +148,11 @@ Route::middleware('auth')->group(function () {
         Route::put('/mi-cuenta/contrasena', [ProfileController::class, 'updatePassword'])
             ->middleware('throttle:6,1');
 
+        // Descarga de facturas de usuarios autorizados
+        Route::get('/facturas/{invoice}/descargar', [InvoiceController::class, 'download'])
+            ->whereNumber('invoice')
+            ->middleware('throttle:30,1')
+            ->name('invoices.download');
         // Mis pedidos
         Route::get('/mi-cuenta/pedidos', [OrderController::class, 'index'])->name('orders');
         Route::get('/mi-cuenta/pedidos/{number}', [OrderController::class, 'show'])

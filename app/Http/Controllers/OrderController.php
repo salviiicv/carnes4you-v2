@@ -50,7 +50,13 @@ class OrderController extends Controller
             }
         }
 
-        $order->load(['items', 'store']);
+        $order->load([
+            'items',
+            'store',
+            'invoices' => fn ($query) => $query
+                ->orderBy('issued_at')
+                ->orderBy('id'),
+        ]);
 
         return view('orders.show', ['order' => $order]);
     }
